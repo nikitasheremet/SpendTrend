@@ -16,6 +16,21 @@ Start every change on a fresh branch cut from `dev` (naming in
 when a skill or workflow says to commit to the current branch. Commit directly
 to `dev` only when the user explicitly asks for that.
 
+Do every piece of new work in its own git worktree, not in the main checkout.
+Other agents and the user may have uncommitted changes there. Create the
+worktree and branch together from the latest `dev`:
+
+```sh
+git fetch origin
+git worktree add -b w/<NNNN> .claude/worktrees/w-<NNNN> origin/dev
+cd .claude/worktrees/w-<NNNN> && npm install
+```
+
+Run every command for that work from inside the worktree. Never switch
+branches, stash or reset in the main checkout. After the PR merges, remove the
+worktree from the main checkout with `npm run worktree:remove -- <NNNN>`, which
+also stops its servers and drops its local database.
+
 ## Code ordering: newspaper style
 
 Order declarations so a reader hits the important thing first and the supporting
@@ -54,21 +69,40 @@ detail after, the way a newspaper article leads with the headline:
 
 ## Verification defaults
 
-Prefer type-checking and unit tests over starting a dev server or opening a
-browser to verify behavior, unless a task explicitly asks for browser-based
-verification. Some tickets explicitly forbid running the app locally — treat
-that as the default posture unless told otherwise.
+Every change gets type-check and unit tests. Two kinds of change also get
+**local verification** against the running app:
+
+- **User-facing frontend changes**: click through the changed flows in a
+  headless browser.
+- **New or changed endpoints**: call them with curl against the real local DB.
+
+Pure refactors stop at type-check and unit tests, and so does
+any work item that says not to run the app.
+
+The local verification flow, run from the worktree (details, an example script
+and gotchas in `docs/agents/local-verification.md`):
+
+1. `npm run agent:up` starts this worktree's DB, backend and frontend on its own
+   ports and prints the URLs.
+2. `npm run local:signin -w packages/backend` signs in as the local user and
+   writes a Playwright storage state and a curl cookie jar.
+3. Drive the frontend with an ad-hoc headless Playwright script in
+   `.agent-scratch/` (gitignored), and call endpoints with
+   `curl -b packages/backend/.agent-auth/cookies.txt`.
+4. `npm run agent:down` stops the servers.
+5. Add a **Verified locally** section to the PR body listing each flow clicked
+   and endpoint called, with its result.
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues live in GitHub Issues on `nikitasheremet/SpendTrend`, accessed via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Work is planned and tracked in the spend_trend Obsidian vault (`~/Documents/vaults/spend_trend`) as `W-NNNN` work items, not in GitHub Issues or Linear. Read the vault's `AGENTS.md` before editing it. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+The five triage roles map to the vault work item `triage` property (`wontfix` is `status: dropped`). See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
-Single-context: one root `CONTEXT.md` + `docs/adr/`. See `docs/agents/domain.md`.
+Single-context: one root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
