@@ -1,0 +1,142 @@
+/*
+ * SpendTrend design tokens (W-0065). Components use these names, never palette steps.
+ *
+ * Every colour is light-dark(<light>, <dark>). Which value applies follows the
+ * element's color-scheme, so the theme switches here and nowhere else:
+ * components never use dark: variants.
+ *   - :root is pinned to light until every screen is migrated. W-0087 switches it to
+ *     `color-scheme: light dark`, which follows prefers-color-scheme.
+ *   - [data-theme="light" | "dark"] forces a theme on a subtree, for the /design preview.
+ *
+ * Contrast pairs are checked against WCAG 2.2 AA in src/assets/__tests__/tokens.test.ts.
+ */
+
+@theme {
+  /* Surfaces: bg-page, bg-surface, bg-raised, bg-overlay */
+  --background-color-page: light-dark(#f6f7f5, #121413);
+  --background-color-surface: light-dark(#ffffff, #1a1d1b);
+  --background-color-raised: light-dark(#ffffff, #232724);
+  --background-color-overlay: light-dark(#1014118c, #000000a6);
+
+  /* Borders: border-default (dividers, card edges), border-strong (input edges, 3:1) */
+  --border-color-default: light-dark(#e2e5e0, #2e332f);
+  --border-color-strong: light-dark(#868d87, #737b74);
+
+  /* Text: text-default, text-muted, text-subtle, text-on-accent */
+  --text-color-default: light-dark(#1b1f1c, #e8ebe8);
+  --text-color-muted: light-dark(#4d544f, #b3bab4);
+  --text-color-subtle: light-dark(#646b66, #959d97);
+  --text-color-on-accent: light-dark(#ffffff, #121413);
+
+  /* Accent, a matte sage: primary actions and the current selection */
+  --color-accent: light-dark(#4b6a52, #9dbba2);
+  --color-accent-hover: light-dark(#3e5944, #b2cdb6);
+  --color-accent-subtle: light-dark(#e7efe8, #233027);
+  --color-focus: light-dark(#3f6e4a, #a9cdb0);
+
+  /*
+   * Meaning. Positive is a teal, so it reads apart from the sage accent.
+   * Never signal good or bad by colour alone: add a sign or an icon too.
+   */
+  --color-positive: light-dark(#0b7064, #4fc9b5);
+  --color-positive-subtle: light-dark(#e2f3f0, #10302b);
+  --color-negative: light-dark(#b42530, #f28b92);
+  --color-negative-subtle: light-dark(#fbeaeb, #3a1a1d);
+  --color-warning: light-dark(#8a5300, #e9b450);
+  --color-warning-subtle: light-dark(#fbf1dc, #33290f);
+  --color-info: light-dark(#1d5fa6, #84b4ee);
+  --color-info-subtle: light-dark(#e6eef9, #16263a);
+
+  /* Typography: the system font stack and a named scale (text-display … text-caption) */
+  --font-sans:
+    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+  --text-display: 2rem;
+  --text-display--line-height: 2.5rem;
+  --text-display--font-weight: 600;
+  --text-title: 1.5rem;
+  --text-title--line-height: 2rem;
+  --text-title--font-weight: 600;
+  --text-heading: 1.125rem;
+  --text-heading--line-height: 1.75rem;
+  --text-heading--font-weight: 600;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body--font-weight: 400;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-small--font-weight: 400;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--font-weight: 500;
+
+  /* Radius: rounded-sm, rounded-md, rounded-lg (rounded-full is built in) */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+
+  /* Elevation: shadow-raised (cards, dropdowns), shadow-overlay (modals, drawers, toasts) */
+  --shadow-raised:
+    0 1px 2px light-dark(#1014110f, #00000066), 0 1px 3px light-dark(#1014110a, #00000040);
+  --shadow-overlay:
+    0 8px 24px light-dark(#1014111f, #00000099), 0 2px 6px light-dark(#10141114, #00000066);
+
+  /* Layout: h-nav / top-nav, px-gutter, max-w-content */
+  --spacing-nav: 60px; /* nav bar height; was previously hardcoded as h-15 / top-15 */
+  --spacing-gutter: 30px; /* page side padding */
+  --container-content: 80rem;
+
+  /* Breakpoints, desktop-first. No mobile layouts yet, but layouts stay fluid. */
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+  --breakpoint-2xl: 96rem;
+
+  /* Motion: duration-fast, duration-base, duration-slow, ease-standard */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Z-index, lowest first: z-table-header … z-tooltip */
+  --z-index-table-header: 40; /* table <th>, when stuck */
+  --z-index-sticky-secondary: 45; /* tabs/duplicates row, when stuck */
+  --z-index-nav: 50; /* NavigationBar, when fixed */
+  --z-index-drawer: 100;
+  --z-index-modal: 200;
+  --z-index-dropdown: 300; /* above modals and drawers, which can hold dropdowns */
+  --z-index-toast: 400;
+  --z-index-tooltip: 500;
+}
+
+@utility duration-fast {
+  transition-duration: var(--duration-fast);
+}
+@utility duration-base {
+  transition-duration: var(--duration-base);
+}
+@utility duration-slow {
+  transition-duration: var(--duration-slow);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  [data-theme='light'] {
+    color-scheme: light;
+  }
+  [data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --duration-fast: 0ms;
+      --duration-base: 0ms;
+      --duration-slow: 0ms;
+      --default-transition-duration: 0ms; /* bare `transition` classes */
+    }
+  }
+}
