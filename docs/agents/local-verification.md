@@ -99,4 +99,6 @@ skipped because the work item says not to run the app, say that instead.
 - After the PR merges, from the main checkout:
   `npm run worktree:remove -- NNNN` stops the servers, removes the worktree and
   drops its DB. It keeps the DB when git refuses to remove a dirty worktree.
+  Then fast-forward the main checkout's `dev` if it's clean (`AGENTS.md` →
+  Branching).
 - `npm run db:prune` drops any `spend_trend_w*` DB whose worktree folder is gone.
