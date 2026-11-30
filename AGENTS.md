@@ -31,6 +31,20 @@ branches, stash or reset in the main checkout. After the PR merges, remove the
 worktree from the main checkout with `npm run worktree:remove -- <NNNN>`, which
 also stops its servers and drops its local database.
 
+Then bring the main checkout's `dev` up to date, so it carries the merged work,
+but only when that can't disturb anyone's work there. Check first, and pull only
+if it's on `dev` with no uncommitted changes (`git status --short` prints
+nothing):
+
+```sh
+git branch --show-current   # must print dev
+git status --short          # must print nothing
+git pull --ff-only
+```
+
+If any check fails, or the fast-forward is refused because local `dev` has
+commits of its own, leave the checkout alone and tell the user why.
+
 ## Code ordering: newspaper style
 
 Order declarations so a reader hits the important thing first and the supporting
