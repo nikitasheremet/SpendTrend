@@ -18,14 +18,31 @@ export function postReport(cwd: string, pr: number, reportFile: string): void {
 
   const existing = run(
     'gh',
-    ['api', `repos/{owner}/{repo}/issues/${pr}/comments`, '--paginate', '--jq', `.[] | select(.body | contains("${MARKER}")) | .id`],
+    [
+      'api',
+      `repos/{owner}/{repo}/issues/${pr}/comments`,
+      '--paginate',
+      '--jq',
+      `.[] | select(.body | contains("${MARKER}")) | .id`,
+    ],
     cwd,
   )
     .split('\n')
     .filter(Boolean)
     .at(-1)
   if (existing) {
-    run('gh', ['api', '--method', 'PATCH', `repos/{owner}/{repo}/issues/comments/${existing}`, '-F', `body=@${bodyFile}`], cwd)
+    run(
+      'gh',
+      [
+        'api',
+        '--method',
+        'PATCH',
+        `repos/{owner}/{repo}/issues/comments/${existing}`,
+        '-F',
+        `body=@${bodyFile}`,
+      ],
+      cwd,
+    )
   } else {
     run('gh', ['pr', 'comment', String(pr), '--body-file', bodyFile], cwd)
   }

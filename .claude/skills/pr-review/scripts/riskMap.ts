@@ -31,6 +31,8 @@ export interface RiskMap {
   defaultTier: Tier
   areas: RiskArea[]
   contentTriggers: ContentTrigger[]
+  /** files content triggers never apply to: prose, and the reviewer's own code, which names every trigger */
+  triggerExempt: string[]
   testGlobs: string[]
   sizeExcluded: string[]
   sizeLimit: number

@@ -197,33 +197,21 @@
         "packages/frontend/src/gateway/**",
         "packages/backend/src/utilities/typeUtilities/**"
       ],
-      "invariants": [
-        "Bad input gets a 4xx, not a 500, and never reaches the DB."
-      ]
+      "invariants": ["Bad input gets a 4xx, not a 500, and never reaches the DB."]
     },
     {
       "id": "store",
       "name": "Store and services",
       "tier": 2,
-      "paths": [
-        "packages/frontend/src/store/**",
-        "packages/frontend/src/service/**"
-      ],
-      "invariants": [
-        "Store state stays consistent after a failed request."
-      ]
+      "paths": ["packages/frontend/src/store/**", "packages/frontend/src/service/**"],
+      "invariants": ["Store state stays consistent after a failed request."]
     },
     {
       "id": "release-notes",
       "name": "Release Notes content",
       "tier": 2,
-      "paths": [
-        "packages/frontend/src/releaseNotes/**"
-      ],
-      "invariants": [
-        "Valid JSON.",
-        "Uses glossary terms."
-      ]
+      "paths": ["packages/frontend/src/releaseNotes/**"],
+      "invariants": ["Valid JSON.", "Uses glossary terms."]
     },
     {
       "id": "frontend-features",
@@ -236,9 +224,7 @@
         "packages/frontend/src/App.vue",
         "packages/frontend/index.html"
       ],
-      "invariants": [
-        "The feature still works for the user, and errors are shown, not swallowed."
-      ],
+      "invariants": ["The feature still works for the user, and errors are shown, not swallowed."],
       "except": [
         "packages/frontend/src/components/DesignSystem/**",
         "packages/frontend/src/components/icons/**",
@@ -252,10 +238,7 @@
       "id": "review-tooling",
       "name": "PR review skill",
       "tier": 2,
-      "paths": [
-        ".claude/skills/pr-review/**",
-        ".claude/settings.json"
-      ],
+      "paths": [".claude/skills/pr-review/**", ".claude/settings.json"],
       "invariants": [
         "The reviewer never edits the PR branch, pushes, approves or merges.",
         "Checks leave the tree unchanged.",
@@ -351,6 +334,13 @@
       "side": "both"
     },
     {
+      "id": "contract-ids",
+      "description": "id fields in contracts",
+      "pattern": "\\b(id|\\w+Id)\\b",
+      "side": "both",
+      "files": ["contracts/**"]
+    },
+    {
       "id": "environment",
       "description": "environment",
       "pattern": "\\b(NODE_ENV|APP_ENV)\\b|import\\.meta\\.env|process\\.env|--mode\\b|\\bmode\\s*[:=]",
@@ -367,10 +357,7 @@
       "description": "a new runtime dependency",
       "pattern": "^\\s*\"(@[\\w.-]+/)?[\\w.-]+\"\\s*:\\s*\"[\\^~]?\\d",
       "side": "added",
-      "files": [
-        "package.json",
-        "packages/*/package.json"
-      ]
+      "files": ["package.json", "packages/*/package.json"]
     },
     {
       "id": "removed-tests",
@@ -391,6 +378,13 @@
       "side": "added",
       "excludeTests": true
     }
+  ],
+  "triggerExempt": [
+    "**/*.md",
+    "docs/**",
+    "plan/**",
+    ".claude/plans/**",
+    ".claude/skills/pr-review/**"
   ],
   "testGlobs": [
     "**/__tests__/**",

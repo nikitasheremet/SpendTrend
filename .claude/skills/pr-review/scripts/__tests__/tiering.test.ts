@@ -5,7 +5,9 @@ import { tierHunks } from '../tiering'
 const riskMap = loadRiskMap()
 
 function diffFor(file: string, body: string, header = '@@ -10,3 +10,3 @@ function x() {'): string {
-  return [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, header, body].join('\n')
+  return [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, header, body].join(
+    '\n',
+  )
 }
 
 describe('tierHunks', () => {
@@ -39,20 +41,47 @@ describe('tierHunks', () => {
   })
 
   it('ignores triggers that only appear in unchanged context lines', () => {
-    const diff = diffFor('packages/frontend/src/components/DesignSystem/Spinner.vue', [' const amount = 1', '+const b = 2'].join('\n'))
+    const diff = diffFor(
+      'packages/frontend/src/components/DesignSystem/Spinner.vue',
+      [' const amount = 1', '+const b = 2'].join('\n'),
+    )
     expect(tierHunks(diff, riskMap)[0].tier).toBe(3)
   })
 
   it('flags deleted tests only on removed lines', () => {
-    const removed = diffFor('packages/frontend/src/views/__tests__/x.test.ts', ["-  it('works', () => {})"].join('\n'))
-    const added = diffFor('packages/frontend/src/views/__tests__/x.test.ts', ["+  it('works', () => {})"].join('\n'))
+    const removed = diffFor(
+      'packages/frontend/src/views/__tests__/x.test.ts',
+      ["-  it('works', () => {})"].join('\n'),
+    )
+    const added = diffFor(
+      'packages/frontend/src/views/__tests__/x.test.ts',
+      ["+  it('works', () => {})"].join('\n'),
+    )
     expect(tierHunks(removed, riskMap)[0].triggers).toEqual(['removed-tests'])
     expect(tierHunks(added, riskMap)[0].triggers).toEqual([])
   })
 
   it('does not flag suppressions in test files', () => {
-    const diff = diffFor('packages/frontend/src/views/__tests__/x.test.ts', ['+const a = b as any'].join('\n'))
+    const diff = diffFor(
+      'packages/frontend/src/views/__tests__/x.test.ts',
+      ['+const a = b as any'].join('\n'),
+    )
     expect(tierHunks(diff, riskMap)[0].triggers).toEqual([])
+  })
+
+  it('does not apply content triggers to docs or to the reviewer itself', () => {
+    const doc = diffFor('docs/agents/x.md', ['+Set the amount in localStorage'].join('\n'))
+    const skill = diffFor(
+      '.claude/skills/pr-review/scripts/checks.ts',
+      ["+env: { NODE_ENV: 'test' }"].join('\n'),
+    )
+    expect(tierHunks(doc, riskMap)[0]).toMatchObject({ tier: 3, triggers: [] })
+    expect(tierHunks(skill, riskMap)[0]).toMatchObject({ tier: 2, triggers: [] })
+  })
+
+  it('moves id fields in contracts to tier 1', () => {
+    const diff = diffFor('contracts/expense/models.ts', ['+  categoryId: string'].join('\n'))
+    expect(tierHunks(diff, riskMap)[0]).toMatchObject({ tier: 1, triggers: ['contract-ids'] })
   })
 
   it('splits several files and hunks, and handles new and deleted files', () => {

@@ -1,5 +1,11 @@
 import { isTestFile, matchesAny, type RiskMap } from './riskMap'
 
+export interface FileLineCounts {
+  file: string
+  added: number
+  removed: number
+}
+
 export interface Size {
   /** the number compared with the limit: tests at half weight, generated files left out */
   counted: number
@@ -10,7 +16,7 @@ export interface Size {
 }
 
 /** PR size for the size limit (PRD R7). Excluded files are still reviewed; they just don't count. */
-export function countSize(files: { file: string; added: number; removed: number }[], riskMap: RiskMap): Size {
+export function countSize(files: FileLineCounts[], riskMap: RiskMap): Size {
   let counted = 0
   let raw = 0
   for (const { file, added, removed } of files) {

@@ -1,17 +1,27 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { claimReview, readState } from '../reviewState'
+import { acquireRunLock, claimReview, readState } from '../reviewState'
 import { triggerFor } from '../trigger'
 
 function input(command: string, stdout = '') {
-  return { tool_name: 'Bash', tool_input: { command }, tool_response: { stdout, stderr: '' }, cwd: '/repo' }
+  return {
+    tool_name: 'Bash',
+    tool_input: { command },
+    tool_response: { stdout, stderr: '' },
+    cwd: '/repo',
+  }
 }
 
 describe('triggerFor', () => {
   it('starts a review after gh pr create, with the PR number from its output', () => {
-    expect(triggerFor(input('gh pr create --base dev --title x', 'https://github.com/o/r/pull/381\n'), {})).toEqual({
+    expect(
+      triggerFor(
+        input('gh pr create --base dev --title x', 'https://github.com/o/r/pull/381\n'),
+        {},
+      ),
+    ).toEqual({
       event: 'created',
       pr: 381,
     })
@@ -28,7 +38,12 @@ describe('triggerFor', () => {
   it('ignores other commands, failed commands and the reviewer itself', () => {
     expect(triggerFor(input('gh pr view 3'), {})).toBeNull()
     expect(triggerFor(input('echo "gh pr create"'), {})).toBeNull()
-    expect(triggerFor({ ...input('gh pr create'), tool_response: { stdout: '', stderr: 'x', interrupted: true } }, {})).toBeNull()
+    expect(
+      triggerFor(
+        { ...input('gh pr create'), tool_response: { stdout: '', stderr: 'x', interrupted: true } },
+        {},
+      ),
+    ).toBeNull()
     expect(triggerFor(input('gh pr create'), { PR_REVIEW_RUNNING: '1' })).toBeNull()
     expect(triggerFor({ ...input('gh pr create'), tool_name: 'Read' }, {})).toBeNull()
   })
@@ -40,7 +55,10 @@ describe('claimReview', () => {
   it('claims each head SHA once', () => {
     const stateDir = dir()
     expect(claimReview(stateDir, 12, 'aaa', { automatic: true })).toEqual({ claimed: true, run: 1 })
-    expect(claimReview(stateDir, 12, 'aaa', { automatic: true })).toEqual({ claimed: false, reason: 'head aaa already reviewed' })
+    expect(claimReview(stateDir, 12, 'aaa', { automatic: true })).toEqual({
+      claimed: false,
+      reason: 'head aaa already reviewed',
+    })
     expect(claimReview(stateDir, 12, 'bbb', { automatic: true })).toEqual({ claimed: true, run: 2 })
   })
 
@@ -53,5 +71,19 @@ describe('claimReview', () => {
     })
     expect(claimReview(stateDir, 7, 'd', { automatic: false })).toEqual({ claimed: true, run: 4 })
     expect(readState(stateDir, 7)).toMatchObject({ automaticRuns: 3, heads: ['a', 'b', 'c', 'd'] })
+  })
+})
+
+describe('acquireRunLock', () => {
+  it('lets one run of a head hold the lock at a time, and takes over a lock left by a dead process', () => {
+    const stateDir = mkdtempSync(path.join(tmpdir(), 'pr-review-'))
+    const release = acquireRunLock(stateDir, '12', 'aaa')
+    expect(release).toBeTypeOf('function')
+    expect(acquireRunLock(stateDir, '12', 'aaa')).toBeNull()
+    release!()
+    expect(acquireRunLock(stateDir, '12', 'aaa')).toBeTypeOf('function')
+
+    writeFileSync(path.join(stateDir, 'locks', '12-bbb.running'), '999999999')
+    expect(acquireRunLock(stateDir, '12', 'bbb')).toBeTypeOf('function')
   })
 })

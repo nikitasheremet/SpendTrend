@@ -1,4 +1,12 @@
-import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs'
 import path from 'node:path'
 
 export const MAX_AUTOMATIC_RUNS = 3
@@ -22,7 +30,10 @@ export function claimReview(
   mkdirSync(path.join(stateDir, 'locks'), { recursive: true })
   const state = readState(stateDir, pr)
   if (options.automatic && state.automaticRuns >= MAX_AUTOMATIC_RUNS) {
-    return { claimed: false, reason: `${MAX_AUTOMATIC_RUNS} automatic reviews already ran for PR ${pr}; run /pr-review ${pr} by hand` }
+    return {
+      claimed: false,
+      reason: `${MAX_AUTOMATIC_RUNS} automatic reviews already ran for PR ${pr}; run /pr-review ${pr} by hand`,
+    }
   }
   try {
     closeSync(openSync(path.join(stateDir, 'locks', `${pr}-${headSha}.lock`), 'wx'))
@@ -36,6 +47,38 @@ export function claimReview(
   }
   writeFileSync(statePath(stateDir, pr), JSON.stringify(next, null, 2))
   return { claimed: true, run: next.heads.length }
+}
+
+/**
+ * Hold a lock while a review of one head runs, manual or automatic, so two runs never share the
+ * same scratch worktree and output folder. A lock left by a process that died is taken over.
+ * Returns a release function, or null when another live run holds it.
+ */
+export function acquireRunLock(stateDir: string, id: string, headSha: string): (() => void) | null {
+  mkdirSync(path.join(stateDir, 'locks'), { recursive: true })
+  const lock = path.join(stateDir, 'locks', `${id}-${headSha}.running`)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(lock, 'wx')
+      writeSync(fd, String(process.pid))
+      closeSync(fd)
+      return () => rmSync(lock, { force: true })
+    } catch {
+      if (isAlive(Number(readFileSync(lock, 'utf8')))) return null
+      rmSync(lock, { force: true })
+    }
+  }
+  return null
+}
+
+function isAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function readState(stateDir: string, pr: number): PrState {

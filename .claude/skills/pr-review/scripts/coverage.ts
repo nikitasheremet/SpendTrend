@@ -7,6 +7,11 @@ export interface FileCoverage {
   s: Record<string, number>
 }
 
+export interface ChangedLines {
+  file: string
+  addedLines: number[]
+}
+
 export interface ChangedLineCoverage {
   file: string
   /** changed lines that hold a statement */
@@ -15,8 +20,8 @@ export interface ChangedLineCoverage {
   covered: number
   coveredLines: number[]
   uncoveredLines: number[]
-  /** not JS/TS/Vue, so coverage doesn't apply */
-  notCode?: true
+  /** why coverage doesn't apply to this file */
+  notApplicable?: 'not code' | 'test file'
 }
 
 const CODE = /\.(ts|js|vue|mjs|cjs)$/
@@ -28,7 +33,8 @@ const CODE = /\.(ts|js|vue|mjs|cjs)$/
 export function changedLineCoverage(
   reports: Record<string, FileCoverage>[],
   root: string,
-  changes: { file: string; addedLines: number[] }[],
+  changes: ChangedLines[],
+  options: { isTest?: (file: string) => boolean } = {},
 ): ChangedLineCoverage[] {
   const byFile = new Map<string, FileCoverage[]>()
   for (const report of reports) {
@@ -38,9 +44,17 @@ export function changedLineCoverage(
     }
   }
   return changes.map(({ file, addedLines }) => {
-    if (!CODE.test(file)) return { file, executable: 0, covered: 0, coveredLines: [], uncoveredLines: [], notCode: true }
+    if (!CODE.test(file)) return notApplicable(file, 'not code')
+    if (options.isTest?.(file)) return notApplicable(file, 'test file')
     const entries = byFile.get(file)
-    if (!entries) return { file, executable: addedLines.length, covered: 0, coveredLines: [], uncoveredLines: [...addedLines] }
+    if (!entries)
+      return {
+        file,
+        executable: addedLines.length,
+        covered: 0,
+        coveredLines: [],
+        uncoveredLines: [...addedLines],
+      }
     const lineHits = new Map<number, number>()
     for (const entry of entries) {
       for (const [id, location] of Object.entries(entry.statementMap)) {
@@ -52,6 +66,23 @@ export function changedLineCoverage(
     const executable = addedLines.filter((line) => lineHits.has(line))
     const uncoveredLines = executable.filter((line) => lineHits.get(line) === 0)
     const coveredLines = executable.filter((line) => lineHits.get(line)! > 0)
-    return { file, executable: executable.length, covered: coveredLines.length, coveredLines, uncoveredLines }
+    return {
+      file,
+      executable: executable.length,
+      covered: coveredLines.length,
+      coveredLines,
+      uncoveredLines,
+    }
   })
+}
+
+function notApplicable(file: string, reason: 'not code' | 'test file'): ChangedLineCoverage {
+  return {
+    file,
+    executable: 0,
+    covered: 0,
+    coveredLines: [],
+    uncoveredLines: [],
+    notApplicable: reason,
+  }
 }

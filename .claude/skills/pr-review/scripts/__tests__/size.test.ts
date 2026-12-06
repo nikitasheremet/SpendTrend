@@ -20,6 +20,9 @@ describe('countSize', () => {
   })
 
   it('is over the limit above 800 counted lines', () => {
-    expect(countSize([{ file: 'packages/frontend/src/a.ts', added: 801, removed: 0 }], riskMap).overLimit).toBe(true)
+    expect(
+      countSize([{ file: 'packages/frontend/src/a.ts', added: 801, removed: 0 }], riskMap)
+        .overLimit,
+    ).toBe(true)
   })
 })

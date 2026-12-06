@@ -48,11 +48,18 @@ export function findOneHopCallers(hunks: TieredHunk[], repo: Repo): Caller[] {
     for (const imported of importsOf(file, source)) {
       const changed = changedSymbols.get(imported.module)
       if (!changed) continue
-      const used = imported.names.filter((name) => changed.symbols.has(ALL) || changed.symbols.has(name.imported) || name.imported === ALL)
+      const used = imported.names.filter(
+        (name) =>
+          changed.symbols.has(ALL) || changed.symbols.has(name.imported) || name.imported === ALL,
+      )
       if (used.length === 0) continue
       callers.push({
         file,
-        lines: usageLines(source, used.map((name) => name.local), imported.line),
+        lines: usageLines(
+          source,
+          used.map((name) => name.local),
+          imported.line,
+        ),
         symbols: used.map((name) => (name.imported === ALL ? name.local : name.imported)),
         of: changed.origin,
         tier: changed.tier,
@@ -75,7 +82,11 @@ function changedSymbolsByModule(hunks: TieredHunk[], repo: Repo): Map<string, Ch
   for (const hunk of hunks) {
     if (!CODE.test(hunk.file) || TEST.test(hunk.file)) continue
     const key = moduleKey(hunk.file)
-    const entry = result.get(key) ?? { symbols: new Set<string>(), tier: hunk.tier, origin: hunk.file }
+    const entry = result.get(key) ?? {
+      symbols: new Set<string>(),
+      tier: hunk.tier,
+      origin: hunk.file,
+    }
     entry.tier = Math.min(entry.tier, hunk.tier) as Tier
     for (const symbol of symbolsTouchedBy(hunk, repo)) entry.symbols.add(symbol)
     result.set(key, entry)
@@ -92,7 +103,10 @@ function symbolsTouchedBy(hunk: TieredHunk, repo: Repo): string[] {
   return touched.length > 0 ? touched.map((decl) => decl.name) : [ALL]
 }
 
-function exportedDeclarations(file: string, source: string): { name: string; start: number; end: number }[] {
+function exportedDeclarations(
+  file: string,
+  source: string,
+): { name: string; start: number; end: number }[] {
   const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
   const lineOf = (pos: number) => sourceFile.getLineAndCharacterOfPosition(pos).line + 1
   const result: { name: string; start: number; end: number }[] = []
@@ -108,7 +122,11 @@ function exportedDeclarations(file: string, source: string): { name: string; sta
       for (const decl of statement.declarationList.declarations) {
         if (ts.isIdentifier(decl.name)) result.push({ name: decl.name.text, ...range })
       }
-    } else if ('name' in statement && statement.name && ts.isIdentifier(statement.name as ts.Node)) {
+    } else if (
+      'name' in statement &&
+      statement.name &&
+      ts.isIdentifier(statement.name as ts.Node)
+    ) {
       result.push({ name: (statement.name as ts.Identifier).text, ...range })
     }
   }
@@ -121,7 +139,9 @@ function addBarrels(changed: Map<string, ChangedModule>, repo: Repo): void {
     if (!file.endsWith('.ts') || TEST.test(file)) continue
     const source = repo.read(file)
     if (!source || !source.includes('export')) continue
-    for (const match of source.matchAll(/export\s+(?:type\s+)?(\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g)) {
+    for (const match of source.matchAll(
+      /export\s+(?:type\s+)?(\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g,
+    )) {
       const target = changed.get(resolveModule(file, match[2]) ?? '')
       if (!target) continue
       const key = moduleKey(file)
@@ -137,13 +157,24 @@ interface ImportedName {
   local: string
 }
 
-function importsOf(file: string, source: string): { module: string; names: ImportedName[]; line: number }[] {
+function importsOf(
+  file: string,
+  source: string,
+): { module: string; names: ImportedName[]; line: number }[] {
   const result: { module: string; names: ImportedName[]; line: number }[] = []
-  for (const match of source.matchAll(/import\s+(?:type\s+)?([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g)) {
+  for (const match of source.matchAll(
+    /import\s+(?:type\s+)?([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g,
+  )) {
     const module = resolveModule(file, match[2])
     if (!module) continue
     const line = source.slice(0, match.index).split('\n').length
     result.push({ module, names: parseClause(match[1]), line })
+  }
+  for (const match of source.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+    const module = resolveModule(file, match[1])
+    if (!module) continue
+    const line = source.slice(0, match.index).split('\n').length
+    result.push({ module, names: [{ imported: 'default', local: 'default' }], line })
   }
   return result
 }
@@ -153,11 +184,18 @@ function parseClause(clause: string): ImportedName[] {
   const braces = /\{([^}]*)\}/.exec(clause)
   if (braces) {
     for (const part of braces[1].split(',')) {
-      const [imported, local] = part.replace(/^\s*type\s+/, '').trim().split(/\s+as\s+/)
+      const [imported, local] = part
+        .replace(/^\s*type\s+/, '')
+        .trim()
+        .split(/\s+as\s+/)
       if (imported) names.push({ imported, local: local ?? imported })
     }
   }
-  const rest = clause.replace(/\{[^}]*\}/, '').trim().replace(/,$/, '').trim()
+  const rest = clause
+    .replace(/\{[^}]*\}/, '')
+    .trim()
+    .replace(/,$/, '')
+    .trim()
   const namespace = /\*\s+as\s+(\w+)/.exec(rest)
   if (namespace) names.push({ imported: ALL, local: namespace[1] })
   else if (/^\w+/.test(rest)) names.push({ imported: 'default', local: /^\w+/.exec(rest)![0] })
@@ -179,15 +217,17 @@ function moduleKey(file: string): string {
 }
 
 function usageLines(source: string, locals: string[], importLine: number): number[] {
-  const pattern = new RegExp(`\\b(${locals.map(escape).join('|')})\\b`)
+  const pattern = new RegExp(`\\b(${locals.map(escapeRegExp).join('|')})\\b`)
   const lines = source
     .split('\n')
     .map((text, i) => ({ text, line: i + 1 }))
-    .filter(({ text, line }) => line !== importLine && pattern.test(text) && !/^\s*import\s/.test(text))
+    .filter(
+      ({ text, line }) => line !== importLine && pattern.test(text) && !/^\s*import\s/.test(text),
+    )
     .map(({ line }) => line)
   return lines.length > 0 ? lines : [importLine]
 }
 
-function escape(text: string): string {
+function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

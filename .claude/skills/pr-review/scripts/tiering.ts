@@ -57,7 +57,8 @@ export function parseDiff(diff: string): Hunk[] {
         status,
         oldStart,
         newStart: status === 'deleted' ? oldStart : newStart,
-        newEnd: status === 'deleted' ? oldStart + oldCount - 1 : newStart + Math.max(newCount, 1) - 1,
+        newEnd:
+          status === 'deleted' ? oldStart + oldCount - 1 : newStart + Math.max(newCount, 1) - 1,
         addedLines: [],
         added: [],
         removed: [],
@@ -79,12 +80,17 @@ export function parseDiff(diff: string): Hunk[] {
 }
 
 function contentTriggersFor(hunk: Hunk, riskMap: RiskMap): string[] {
+  if (matchesAny(hunk.file, riskMap.triggerExempt)) return []
   return riskMap.contentTriggers
     .filter((trigger) => {
       if (trigger.files && !matchesAny(hunk.file, trigger.files)) return false
       if (trigger.excludeTests && isTestFile(hunk.file, riskMap)) return false
       const lines =
-        trigger.side === 'added' ? hunk.added : trigger.side === 'removed' ? hunk.removed : [...hunk.added, ...hunk.removed]
+        trigger.side === 'added'
+          ? hunk.added
+          : trigger.side === 'removed'
+            ? hunk.removed
+            : [...hunk.added, ...hunk.removed]
       const pattern = new RegExp(trigger.pattern, trigger.flags ?? '')
       return lines.some((line) => pattern.test(line))
     })

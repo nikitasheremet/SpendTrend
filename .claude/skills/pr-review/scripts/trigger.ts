@@ -16,7 +16,10 @@ const PUSH = /(^|[;&|(]\s*|\s)git\s+push\b/
  * `git push` may start a re-run if the branch's PR was already reviewed (the caller checks that).
  * Never fires inside the reviewer's own process.
  */
-export function triggerFor(input: HookInput, env: Record<string, string | undefined>): TriggerEvent | null {
+export function triggerFor(
+  input: HookInput,
+  env: Record<string, string | undefined>,
+): TriggerEvent | null {
   if (env.PR_REVIEW_RUNNING) return null
   if (input.tool_name !== 'Bash' || input.tool_response?.interrupted) return null
   const command = stripQuoted(input.tool_input.command ?? '')

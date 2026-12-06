@@ -1,7 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
-export function run(command: string, args: string[], cwd: string, env: Record<string, string> = {}): string {
+export function run(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: Record<string, string> = {},
+): string {
   return execFileSync(command, args, {
     cwd,
     encoding: 'utf8',

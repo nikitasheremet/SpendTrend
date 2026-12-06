@@ -20,7 +20,36 @@ describe('changedLineCoverage', () => {
       { file: 'packages/frontend/src/a.ts', addedLines: [1, 3, 4, 5] },
     ])
     // line 4 has no statement, so it is not executable
-    expect(result).toEqual([{ file: 'packages/frontend/src/a.ts', executable: 3, covered: 2, coveredLines: [1, 3], uncoveredLines: [5] }])
+    expect(result).toEqual([
+      {
+        file: 'packages/frontend/src/a.ts',
+        executable: 3,
+        covered: 2,
+        coveredLines: [1, 3],
+        uncoveredLines: [5],
+      },
+    ])
+  })
+
+  it('does not expect coverage of test files', () => {
+    const result = changedLineCoverage(
+      [coverageJson],
+      '/scratch',
+      [{ file: 'packages/frontend/src/__tests__/a.test.ts', addedLines: [1] }],
+      {
+        isTest: (file) => file.includes('__tests__'),
+      },
+    )
+    expect(result).toEqual([
+      {
+        file: 'packages/frontend/src/__tests__/a.test.ts',
+        executable: 0,
+        covered: 0,
+        coveredLines: [],
+        uncoveredLines: [],
+        notApplicable: 'test file',
+      },
+    ])
   })
 
   it('reports files the coverage run never loaded as fully uncovered, and null for non-code', () => {
@@ -29,8 +58,21 @@ describe('changedLineCoverage', () => {
       { file: 'docs/x.md', addedLines: [1] },
     ])
     expect(result).toEqual([
-      { file: 'packages/frontend/src/b.ts', executable: 2, covered: 0, coveredLines: [], uncoveredLines: [7, 8] },
-      { file: 'docs/x.md', executable: 0, covered: 0, coveredLines: [], uncoveredLines: [], notCode: true },
+      {
+        file: 'packages/frontend/src/b.ts',
+        executable: 2,
+        covered: 0,
+        coveredLines: [],
+        uncoveredLines: [7, 8],
+      },
+      {
+        file: 'docs/x.md',
+        executable: 0,
+        covered: 0,
+        coveredLines: [],
+        uncoveredLines: [],
+        notApplicable: 'not code',
+      },
     ])
   })
 })
