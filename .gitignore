@@ -45,3 +45,6 @@ playwright-report/
 
 # Ad-hoc local verification scripts and screenshots (docs/agents/local-verification.md)
 .agent-scratch/
+
+# PR review reports, logs, metrics, locks and scratch worktrees (.claude/skills/pr-review)
+.claude/reviews/
