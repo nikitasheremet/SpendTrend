@@ -107,6 +107,22 @@ and gotchas in `docs/agents/local-verification.md`):
 5. Add a **Verified locally** section to the PR body listing each flow clicked
    and endpoint called, with its result.
 
+## PR review
+
+Opening a PR with `gh pr create` starts an automatic review in the background
+(the `pr-review` skill, triggered by a hook in `.claude/settings.json`). A
+`git push` to a PR that was already reviewed starts another, up to 3 per PR.
+
+1. After opening the PR, wait for the report. It is saved in the main checkout
+   as `.claude/reviews/<PR>-<head SHA>.md` and posted as a PR comment.
+   It usually takes a few minutes and never more than about 30.
+2. Fix every confirmed finding, then push.
+3. In the PR body, say which "For you to look at" items you addressed and how.
+   Leave the rest for the owner.
+
+The report never says `clear` yet: phase P0 only tiers, runs checks and
+measures coverage. Run it by hand with `/pr-review <PR# or branch>`.
+
 ## Agent skills
 
 ### Issue tracker
