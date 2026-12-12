@@ -63,7 +63,8 @@ export function planFinders(
   return plans
 }
 
-function tier1AreasOf(hunk: TieredHunk, riskMap: RiskMap): string[] {
+/** The tier 1 areas whose deep finder reviews a hunk: its path areas, and its content triggers' areas. */
+export function tier1AreasOf(hunk: TieredHunk, riskMap: RiskMap): string[] {
   if (hunk.tier !== 1) return []
   const fromPath = hunk.pathTier === 1 ? hunk.areas : []
   const fromTriggers = hunk.triggers.flatMap(

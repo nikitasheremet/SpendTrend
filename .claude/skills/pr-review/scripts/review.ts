@@ -84,7 +84,11 @@ async function main(): Promise<void> {
         postedAt: postReport(cwd, target.pr, file),
         items: lookAtItems(result).map(({ n, key }) => ({ n, key })),
       }
-      writeFileSync(file.replace(/\.md$/, '.items.json'), JSON.stringify(posting, null, 2))
+      // one file per posting, so an ack is matched to the numbering that was up when it was written
+      writeFileSync(
+        file.replace(/\.md$/, `-${Date.parse(posting.postedAt)}.items.json`),
+        JSON.stringify(posting, null, 2),
+      )
     }
     console.log(`Report: ${file}\n`)
     console.log(report)
@@ -276,12 +280,14 @@ function recordMetrics(outDir: string, id: string, result: ReviewResult): void {
           status: f.status,
           candidates: f.candidates,
           costUsd: f.costUsd,
+          tokens: f.tokens,
         })),
         verifications: result.model.verifications.map((v) => ({
           id: v.candidate.id,
           tier: v.candidate.tier,
           status: v.status,
           costUsd: v.costUsd,
+          tokens: v.tokens,
         })),
       },
     }) + '\n',

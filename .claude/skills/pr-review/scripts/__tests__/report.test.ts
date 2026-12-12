@@ -353,7 +353,10 @@ describe('renderReport with the model stage', () => {
     const report = renderReport(
       result({
         hunks: [tier1],
-        model: { ...model([]), finders: [{ id: 'deep-money', status: 'ok', candidates: 0 }] },
+        model: {
+          ...model([]),
+          finders: [{ id: 'deep-money', area: 'money', status: 'ok', candidates: 0 }],
+        },
       }),
     )
     expect(section(report, 'Coverage')).toContain('| 1 | traced | deep finder deep-money |')

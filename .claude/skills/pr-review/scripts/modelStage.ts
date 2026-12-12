@@ -34,13 +34,13 @@ export interface ClaudeCall {
 }
 
 export type ClaudeOutcome =
-  | { ok: true; output: unknown; costUsd?: number; turns?: number; durationMs?: number }
-  | { ok: false; error: string; costUsd?: number }
+  | { ok: true; output: unknown; costUsd?: number; tokens?: number; turns?: number }
+  | { ok: false; error: string; costUsd?: number; tokens?: number }
 
 export interface ModelStageDeps {
   claude: (call: ClaudeCall) => Promise<ClaudeOutcome>
   /** re-run one named test in the scratch worktree */
-  runTest: (file: string, testName: string) => TestStatus
+  runTest: (file: string, testName: string, timeoutMs: number) => TestStatus
   now: () => number
 }
 
@@ -58,10 +58,14 @@ export interface ModelStageInput {
 
 export interface FinderRun {
   id: string
+  /** the tier 1 area of a deep finder */
+  area?: string
   status: 'ok' | 'failed' | 'not-run'
   reason?: string
   candidates: number
   costUsd?: number
+  /** input, output and cache tokens */
+  tokens?: number
 }
 
 export interface Verification {
@@ -73,6 +77,8 @@ export interface Verification {
   /** the verifier's test files as a patch the author can apply, for confirmed findings */
   patch?: string
   costUsd?: number
+  /** input, output and cache tokens */
+  tokens?: number
 }
 
 export interface ModelStageResult {
@@ -84,6 +90,14 @@ export interface ModelStageResult {
   treeRestored: string[]
 }
 
+interface VerifierRun {
+  claim?: VerifierClaim
+  note?: string
+  costUsd?: number
+  tokens?: number
+}
+
+const TIME_CEILING_REASON = 'time ceiling'
 /** A verifier is not started with less time left than this. */
 export const MIN_VERIFY_MS = 3 * 60_000
 const VERIFIER_CONCURRENCY = 4
@@ -113,40 +127,56 @@ export async function runModelStage(
   const runTestCommand = `npx tsx ${RUN_TEST_SCRIPT}`
   let stopped = finderResults.some((r) => r.run.reason === TIME_CEILING_REASON)
 
-  const claims = await mapLimited(candidates, VERIFIER_CONCURRENCY, async (candidate) => {
-    const remaining = input.deadline - deps.now()
-    if (remaining < MIN_VERIFY_MS) {
-      stopped = true
-      return { note: `not verified: ${TIME_CEILING_REASON}` }
-    }
-    const outcome = await deps.claude({
-      role: 'verifier',
-      id: candidate.id,
-      prompt: verifierPrompt(candidate, input.context, input.riskMap, runTestCommand),
-      schema: VERIFICATION_SCHEMA,
-      allowedTools: [
-        ...READ_TOOLS,
-        `Bash(${runTestCommand}:*)`,
-        `Write(**/*.pr-review-${candidate.id}.test.ts)`,
-        `Edit(**/*.pr-review-${candidate.id}.test.ts)`,
-      ],
-      addDirs,
-      cwd: input.root,
-      timeoutMs: remaining,
-    })
-    if (!outcome.ok) return { note: `verifier failed: ${outcome.error}`, costUsd: outcome.costUsd }
-    const claim = asClaim(outcome.output)
-    if (!claim) return { note: 'verifier returned no usable answer', costUsd: outcome.costUsd }
-    return { claim, costUsd: outcome.costUsd }
-  })
+  const claims = await mapLimited(
+    candidates,
+    VERIFIER_CONCURRENCY,
+    async (candidate): Promise<VerifierRun> => {
+      const remaining = input.deadline - deps.now()
+      if (remaining < MIN_VERIFY_MS) {
+        stopped = true
+        return { note: `not verified: ${TIME_CEILING_REASON}` }
+      }
+      const outcome = await deps.claude({
+        role: 'verifier',
+        id: candidate.id,
+        prompt: verifierPrompt(candidate, input.context, input.riskMap, runTestCommand),
+        schema: VERIFICATION_SCHEMA,
+        allowedTools: [
+          ...READ_TOOLS,
+          `Bash(${runTestCommand}:*)`,
+          `Write(**/*.pr-review-${candidate.id}.test.ts)`,
+          `Edit(**/*.pr-review-${candidate.id}.test.ts)`,
+        ],
+        addDirs,
+        cwd: input.root,
+        timeoutMs: remaining,
+      })
+      if (!outcome.ok)
+        return {
+          note: `verifier failed: ${outcome.error}`,
+          costUsd: outcome.costUsd,
+          tokens: outcome.tokens,
+        }
+      const claim = asClaim(outcome.output)
+      if (!claim)
+        return {
+          note: 'verifier returned no usable answer',
+          costUsd: outcome.costUsd,
+          tokens: outcome.tokens,
+        }
+      return { claim, costUsd: outcome.costUsd, tokens: outcome.tokens }
+    },
+  )
 
   const verifications = candidates.map((candidate, i): Verification => {
-    const { claim, note, costUsd } = claims[i]
-    if (!claim) return { candidate, status: 'unverified', note, costUsd }
+    const { claim, note, costUsd, tokens } = claims[i]
+    if (!claim) return { candidate, status: 'unverified', note, costUsd, tokens }
     const { evidence } = claim
+    const remaining = input.deadline - deps.now()
+    if (evidence.testFile && evidence.testName && remaining <= 0) stopped = true
     const testStatus =
-      evidence.testFile && evidence.testName
-        ? deps.runTest(evidence.testFile, evidence.testName)
+      evidence.testFile && evidence.testName && remaining > 0
+        ? deps.runTest(evidence.testFile, evidence.testName, remaining)
         : undefined
     const judgement = judgeEvidence(candidate, claim, {
       riskMap: input.riskMap,
@@ -154,7 +184,7 @@ export async function runModelStage(
       lineCount: (file) => lineCount(input.root, file),
       addedLines: (file) => input.hunks.filter((h) => h.file === file).flatMap((h) => h.addedLines),
     })
-    return { candidate, ...judgement, claim, costUsd }
+    return { candidate, ...judgement, claim, costUsd, tokens }
   })
 
   const treeRestored = cleanTree(input.root, verifications)
@@ -166,8 +196,6 @@ export async function runModelStage(
   }
 }
 
-const TIME_CEILING_REASON = 'time ceiling'
-
 async function runFinder(
   plan: FinderPlan,
   input: ModelStageInput,
@@ -177,7 +205,13 @@ async function runFinder(
   const remaining = input.deadline - deps.now()
   if (remaining <= 0)
     return {
-      run: { id: plan.id, status: 'not-run', reason: TIME_CEILING_REASON, candidates: 0 },
+      run: {
+        id: plan.id,
+        area: plan.area?.id,
+        status: 'not-run',
+        reason: TIME_CEILING_REASON,
+        candidates: 0,
+      },
       candidates: [],
     }
   const outcome = await deps.claude({
@@ -194,17 +228,26 @@ async function runFinder(
     return {
       run: {
         id: plan.id,
+        area: plan.area?.id,
         status: 'failed',
         reason: outcome.error,
         candidates: 0,
         costUsd: outcome.costUsd,
+        tokens: outcome.tokens,
       },
       candidates: [],
     }
   }
   const candidates = parseCandidates(outcome.output, plan.id, input)
   return {
-    run: { id: plan.id, status: 'ok', candidates: candidates.length, costUsd: outcome.costUsd },
+    run: {
+      id: plan.id,
+      area: plan.area?.id,
+      status: 'ok',
+      candidates: candidates.length,
+      costUsd: outcome.costUsd,
+      tokens: outcome.tokens,
+    },
     candidates,
   }
 }
@@ -261,12 +304,12 @@ function tierAt(file: string, line: number, endLine: number, input: ModelStageIn
   return Math.min(...tiers) as Tier
 }
 
-/** Number candidates c1, c2, … and drop exact repeats (same file and lines) from a later finder. */
+/** Number candidates c1, c2, … and drop exact repeats (same file, lines and claim) from a later finder. */
 function numberCandidates(list: Omit<Candidate, 'id'>[]): Candidate[] {
   const seen = new Set<string>()
   const out: Candidate[] = []
   for (const candidate of list) {
-    const key = `${candidate.file}:${candidate.line}-${candidate.endLine}`
+    const key = `${candidate.file}:${candidate.line}-${candidate.endLine}:${candidate.summary.trim()}`
     if (seen.has(key)) continue
     seen.add(key)
     out.push({ id: `c${out.length + 1}`, ...candidate })
@@ -292,11 +335,8 @@ function asClaim(output: unknown): VerifierClaim | undefined {
  * and restore any tracked file one changed, so the scratch tree ends as it started.
  */
 function cleanTree(root: string, verifications: Verification[]): string[] {
-  const status = git(['status', '--porcelain', '--untracked-files=all'], root)
-    .split('\n')
-    .filter(Boolean)
-  const untracked = status.filter((l) => l.startsWith('??')).map((l) => l.slice(3))
-  const modified = status.filter((l) => !l.startsWith('??')).map((l) => l.slice(3))
+  const untracked = nulList(git(['ls-files', '--others', '--exclude-standard', '-z'], root))
+  const modified = nulList(git(['diff', 'HEAD', '--name-only', '-z'], root))
   for (const verification of verifications) {
     if (verification.status !== 'confirmed') continue
     const own = untracked.filter((file) =>
@@ -305,8 +345,12 @@ function cleanTree(root: string, verifications: Verification[]): string[] {
     if (own.length > 0) verification.patch = own.map((file) => newFilePatch(root, file)).join('')
   }
   for (const file of untracked) rmSync(path.join(root, file), { force: true })
-  if (modified.length > 0) git(['checkout', '--', ...modified], root)
+  if (modified.length > 0) git(['checkout', 'HEAD', '--', ...modified], root)
   return modified
+}
+
+function nulList(output: string): string[] {
+  return output.split('\0').filter(Boolean)
 }
 
 function newFilePatch(root: string, file: string): string {
@@ -418,8 +462,8 @@ export function parseClaudeJson(stdout: string, code: number | null, stderr = ''
     result?: string
     structured_output?: unknown
     total_cost_usd?: number
+    usage?: Record<string, unknown>
     num_turns?: number
-    duration_ms?: number
   }
   try {
     json = JSON.parse(stdout)
@@ -427,14 +471,18 @@ export function parseClaudeJson(stdout: string, code: number | null, stderr = ''
     return { ok: false, error: `exit code ${code}: ${(stderr || stdout).trim().slice(-300)}` }
   }
   const costUsd = json.total_cost_usd
-  if (json.is_error) return { ok: false, error: (json.result ?? 'error').slice(0, 300), costUsd }
+  const tokens = Object.entries(json.usage ?? {})
+    .filter(([name, value]) => name.endsWith('_tokens') && typeof value === 'number')
+    .reduce((sum, [, value]) => sum + (value as number), 0)
+  if (json.is_error)
+    return { ok: false, error: (json.result ?? 'error').slice(0, 300), costUsd, tokens }
   let output = json.structured_output
   if (output === undefined) {
     try {
       output = JSON.parse(json.result ?? '')
     } catch {
-      return { ok: false, error: 'no structured output', costUsd }
+      return { ok: false, error: 'no structured output', costUsd, tokens }
     }
   }
-  return { ok: true, output, costUsd, turns: json.num_turns, durationMs: json.duration_ms }
+  return { ok: true, output, costUsd, tokens, turns: json.num_turns }
 }

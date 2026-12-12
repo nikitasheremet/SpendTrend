@@ -5,7 +5,6 @@ Instructions for any AI coding agent (Claude, Codex, etc.) working in this repos
 ## Repo structure
 
 npm workspaces monorepo:
-
 - `packages/frontend` — Vue 3 app
 - `packages/backend` — Koa/Hono API, Drizzle ORM (Postgres)
 - `contracts` — shared TypeScript types built via `tsc -b`
@@ -57,7 +56,7 @@ detail after, the way a newspaper article leads with the headline:
   helper referenced above its own definition still resolves correctly at call
   time.
 - **Consts**: `const` is **not** hoisted (temporal dead zone), so any `const`
-  referenced inside a function above it must be declared _before_ that
+  referenced inside a function above it must be declared *before* that
   function, not after. Do not rely on hoisting for consts the way you can for
   function declarations.
 

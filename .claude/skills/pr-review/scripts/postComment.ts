@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { PrComment } from './acks'
 import { run } from './git'
 
 /** Every report ends with this marker, so a re-run edits the same comment instead of adding one. */
@@ -30,10 +31,7 @@ export function postReport(cwd: string, pr: number, reportFile: string): string 
 }
 
 /** The PR's comments, for `ack N` replies, and the gh login they must come from. */
-export function readComments(
-  cwd: string,
-  pr: number,
-): { owner: string; comments: { author: string; body: string; createdAt: string }[] } {
+export function readComments(cwd: string, pr: number): { owner: string; comments: PrComment[] } {
   const owner = run('gh', ['api', 'user', '--jq', '.login'], cwd).trim()
   const comments = run(
     'gh',
@@ -48,7 +46,7 @@ export function readComments(
   )
     .split('\n')
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as { author: string; body: string; createdAt: string })
+    .map((line) => JSON.parse(line) as PrComment)
     .filter((comment) => !comment.body.includes(MARKER))
   return { owner, comments }
 }

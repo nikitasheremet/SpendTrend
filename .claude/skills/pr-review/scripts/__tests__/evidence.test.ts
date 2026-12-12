@@ -67,6 +67,19 @@ describe('judgeEvidence', () => {
     }
   })
 
+  it('only counts a test the verifier wrote for this candidate', () => {
+    const verdict = judgeEvidence(
+      candidate,
+      claim({
+        outcome: 'refuted',
+        evidence: { kind: 'passing-test', testFile: 'existing.test.ts', testName: 'sums' },
+      }),
+      facts({ testStatus: 'passed' }),
+    )
+    expect(verdict.status).toBe('unverified')
+    expect(verdict.note).toMatch(/not one the verifier wrote/)
+  })
+
   it('confirms with a concrete trace whose every step is a real file and line', () => {
     expect(
       judgeEvidence(candidate, claim({ outcome: 'confirmed', evidence: trace }), facts()).status,

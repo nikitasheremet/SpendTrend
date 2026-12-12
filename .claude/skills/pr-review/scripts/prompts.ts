@@ -1,5 +1,5 @@
-import type { Candidate, FinderPlan } from './finders'
-import type { RiskMap } from './riskMap'
+import { tier1AreasOf, type Candidate, type FinderPlan } from './finders'
+import type { KnownViolation, RiskMap } from './riskMap'
 import type { TieredHunk } from './tiering'
 
 /** What every model pass is told about the PR (PRD R2). */
@@ -129,9 +129,7 @@ export function verifierPrompt(
   riskMap: RiskMap,
   runTestCommand: string,
 ): string {
-  const baseline = riskMap.knownViolations.map(
-    (v) => `- \`${v.id}\` (${v.paths.join(', ')}): ${v.invariant} ${v.detail}`,
-  )
+  const baseline = riskMap.knownViolations.map(baselineLine)
   return [
     'You verify one candidate problem a finder reported in a SpendTrend pull request. Your job is to refute it. Assume it is wrong until evidence shows otherwise, and settle it with evidence, never with an argument alone.',
     '',
@@ -183,7 +181,7 @@ function prContext(context: ReviewContext): string[] {
 }
 
 function tier1Invariants(plan: FinderPlan, riskMap: RiskMap): string[] {
-  const areas = new Set(plan.hunks.filter((h) => h.tier === 1).flatMap((h) => h.areas))
+  const areas = new Set(plan.hunks.flatMap((h) => tier1AreasOf(h, riskMap)))
   const lines = riskMap.areas
     .filter((area) => area.tier === 1 && areas.has(area.id))
     .flatMap((area) => [`${area.name}:`, ...area.invariants.map((rule) => `- ${rule}`)])
@@ -195,11 +193,13 @@ function knownViolations(plan: FinderPlan): string[] {
   return [
     '## Known violations (baseline)',
     'Existing code already breaks these. Do not report them again, unless the PR adds code that breaks the same invariant or makes the violation wider: report that.',
-    ...plan.knownViolations.map(
-      (v) => `- \`${v.id}\` (${v.paths.join(', ')}): ${v.invariant} ${v.detail}`,
-    ),
+    ...plan.knownViolations.map(baselineLine),
     '',
   ]
+}
+
+function baselineLine(v: KnownViolation): string {
+  return `- \`${v.id}\` (${v.paths.join(', ')}): ${v.invariant} ${v.detail}`
 }
 
 function hunkLine(hunk: TieredHunk): string {

@@ -315,7 +315,7 @@
       "description": "calls to tier 1 helpers",
       "pattern": "\\b(decimalToInteger|integerToDecimal|showNumberAsDollar|cleanNumber|scramblePaste|formatDate|getTotalAmountForMonth|removeDuplicates)\\b",
       "side": "both",
-      "areas": ["money", "privacy"]
+      "areas": ["money", "dates", "paste-parsing", "privacy", "drafts"]
     },
     {
       "id": "paste-data",

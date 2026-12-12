@@ -5,6 +5,7 @@ import type { Caller } from './callers'
 import type { CheckResult } from './checks'
 import type { ChangedLineCoverage } from './coverage'
 import type { Evidence } from './evidence'
+import { tier1AreasOf } from './finders'
 import type { ModelStageResult, Verification } from './modelStage'
 import { areaById, type RiskMap, type Tier } from './riskMap'
 import type { Size } from './size'
@@ -56,6 +57,10 @@ export function verdictFor(result: ReviewResult): Verdict {
   return result.size.overLimit ? 'too-large' : 'clear-with-checks'
 }
 
+function confirmed(result: ReviewResult): Verification[] {
+  return (result.model?.verifications ?? []).filter((v) => v.status === 'confirmed')
+}
+
 export function renderReport(result: ReviewResult): string {
   const sections: Record<string, string> = {
     header: header(result),
@@ -85,7 +90,8 @@ function header(result: ReviewResult): string {
     `head ${shortSha(target.headSha)} on ${target.baseRef} ${shortSha(target.baseSha)}`,
     `${formatNumber(size.counted)} lines${size.overLimit ? ` (over the ${size.limit} limit: split this PR)` : ''}`,
   ]
-  if (result.stopped || result.model?.stopped) parts.push('stopped: time ceiling')
+  if (result.stopped) parts.push(`stopped: ${result.stopped.reason}`)
+  else if (result.model?.stopped) parts.push('stopped: time ceiling')
   return parts.join(' · ')
 }
 
@@ -110,6 +116,35 @@ function tier1Touched(result: ReviewResult): string {
       return `${name}: ${list}`
     })
     .join(' · ')
+}
+
+function findings(result: ReviewResult): string {
+  if (!result.model)
+    return `None: the finders did not run${result.modelSkipped ? ` (${result.modelSkipped})` : ''}.`
+  const list = confirmed(result).sort((a, b) => a.candidate.tier - b.candidate.tier)
+  if (list.length === 0) return 'None.'
+  return list
+    .map((v, i) => {
+      const { candidate, claim, patch } = v
+      const lines = [
+        `${i + 1}. [tier ${candidate.tier}] ${where(candidate)}. ${withStop(candidate.summary)}${claim?.userImpact ? ` ${withStop(claim.userImpact)}` : ''}`,
+        `   Evidence: ${describeEvidence(claim!.evidence)}${patch ? ' (patch below)' : ''}.`,
+      ]
+      if (patch) {
+        lines.push(
+          '',
+          '   <details><summary>Failing test patch</summary>',
+          '',
+          '```diff',
+          patch.trimEnd(),
+          '```',
+          '',
+          '   </details>',
+        )
+      }
+      return lines.join('\n')
+    })
+    .join('\n')
 }
 
 interface LookAtItem {
@@ -306,6 +341,36 @@ function invariantsFor(result: ReviewResult, hunk: TieredHunk): string[] {
   return hunk.areas.flatMap((id) => areaById(result.riskMap, id)?.invariants ?? [])
 }
 
+function refuted(result: ReviewResult): string {
+  const list = (result.model?.verifications ?? []).filter((v) => v.status === 'refuted')
+  if (list.length === 0) return ''
+  return [
+    `<details><summary>${plural(list.length, 'refuted candidate')}</summary>`,
+    '',
+    ...list.map(
+      ({ candidate, claim }) =>
+        `- [tier ${candidate.tier}] ${where(candidate)} (${candidate.finder}): ${withStop(candidate.summary)} Refuted by ${describeEvidence(claim!.evidence)}. ${claim!.explanation}`,
+    ),
+    '',
+    '</details>',
+  ].join('\n')
+}
+
+function describeEvidence(evidence: Evidence): string {
+  switch (evidence.kind) {
+    case 'failing-test':
+      return `failing test \`${evidence.testName}\` in \`${evidence.testFile}\``
+    case 'passing-test':
+      return `passing test \`${evidence.testName}\` in \`${evidence.testFile}\``
+    case 'trace':
+      return `trace: ${evidence.input} → ${(evidence.steps ?? []).map((s) => `${s.file}:${s.line} (${s.note})`).join(' → ')} → ${evidence.output}`
+    case 'known-violation':
+      return `known violation \`${evidence.baselineId}\` in the baseline, not widened by this PR`
+    default:
+      return 'none'
+  }
+}
+
 function coverageTable(result: ReviewResult): string {
   const rows = result.hunks.map((hunk) => {
     const record = hunkRecord(result, hunk)
@@ -340,26 +405,20 @@ function hunkRecord(result: ReviewResult, hunk: TieredHunk): { check: string; ho
   return modelRecord(result, hunk) ?? { check: 'none', how: 'no executable changed lines' }
 }
 
-/** A deep finder that ran walked the hunk through its area's invariants; the combined finder read it. */
+/**
+ * A deep finder that ran was given the hunk to walk through against its area's invariants; the
+ * combined finder was given every hunk to read. Neither proves the model looked closely.
+ */
 function modelRecord(
   result: ReviewResult,
   hunk: TieredHunk,
 ): { check: string; how: string } | undefined {
-  const ran = (result.model?.finders ?? []).filter((f) => f.status === 'ok').map((f) => f.id)
-  const deep = ran.find(
-    (id) => id.startsWith('deep-') && deepAreas(hunk, result.riskMap).includes(id.slice(5)),
-  )
-  if (deep) return { check: 'traced', how: `deep finder ${deep}` }
-  if (ran.includes('combined')) return { check: 'read', how: 'combined finder' }
+  const ran = (result.model?.finders ?? []).filter((f) => f.status === 'ok')
+  const areas = tier1AreasOf(hunk, result.riskMap)
+  const deep = ran.find((f) => f.area !== undefined && areas.includes(f.area))
+  if (deep) return { check: 'traced', how: `deep finder ${deep.id}` }
+  if (ran.some((f) => f.id === 'combined')) return { check: 'read', how: 'combined finder' }
   return undefined
-}
-
-function deepAreas(hunk: TieredHunk, riskMap: RiskMap): string[] {
-  if (hunk.tier !== 1) return []
-  return [
-    ...(hunk.pathTier === 1 ? hunk.areas : []),
-    ...hunk.triggers.flatMap((id) => riskMap.contentTriggers.find((t) => t.id === id)?.areas ?? []),
-  ]
 }
 
 function mechanicalChecks(result: ReviewResult): string {
@@ -426,6 +485,11 @@ function gates(result: ReviewResult): string {
   ].join('\n')
 }
 
+function modelComplete(result: ReviewResult): boolean {
+  const model = result.model
+  return !!model && !model.stopped && model.finders.every((f) => f.status === 'ok')
+}
+
 function footer(result: ReviewResult): string {
   const minutes = (result.durationMs / 60_000).toFixed(1)
   const model = result.model
@@ -477,74 +541,6 @@ function formatNumber(n: number): string {
 
 function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-function confirmed(result: ReviewResult): Verification[] {
-  return (result.model?.verifications ?? []).filter((v) => v.status === 'confirmed')
-}
-
-function findings(result: ReviewResult): string {
-  if (!result.model)
-    return `None: the finders did not run${result.modelSkipped ? ` (${result.modelSkipped})` : ''}.`
-  const list = confirmed(result).sort((a, b) => a.candidate.tier - b.candidate.tier)
-  if (list.length === 0) return 'None.'
-  return list
-    .map((v, i) => {
-      const { candidate, claim, patch } = v
-      const lines = [
-        `${i + 1}. [tier ${candidate.tier}] ${where(candidate)}. ${withStop(candidate.summary)}${claim?.userImpact ? ` ${withStop(claim.userImpact)}` : ''}`,
-        `   Evidence: ${describeEvidence(claim!.evidence)}${patch ? ' (patch below)' : ''}.`,
-      ]
-      if (patch) {
-        lines.push(
-          '',
-          '   <details><summary>Failing test patch</summary>',
-          '',
-          '```diff',
-          patch.trimEnd(),
-          '```',
-          '',
-          '   </details>',
-        )
-      }
-      return lines.join('\n')
-    })
-    .join('\n')
-}
-
-function refuted(result: ReviewResult): string {
-  const list = (result.model?.verifications ?? []).filter((v) => v.status === 'refuted')
-  if (list.length === 0) return ''
-  return [
-    `<details><summary>${plural(list.length, 'refuted candidate')}</summary>`,
-    '',
-    ...list.map(
-      ({ candidate, claim }) =>
-        `- [tier ${candidate.tier}] ${where(candidate)} (${candidate.finder}): ${withStop(candidate.summary)} Refuted by ${describeEvidence(claim!.evidence)}. ${claim!.explanation}`,
-    ),
-    '',
-    '</details>',
-  ].join('\n')
-}
-
-function describeEvidence(evidence: Evidence): string {
-  switch (evidence.kind) {
-    case 'failing-test':
-      return `failing test \`${evidence.testName}\` in \`${evidence.testFile}\``
-    case 'passing-test':
-      return `passing test \`${evidence.testName}\` in \`${evidence.testFile}\``
-    case 'trace':
-      return `trace: ${evidence.input} → ${(evidence.steps ?? []).map((s) => `${s.file}:${s.line} (${s.note})`).join(' → ')} → ${evidence.output}`
-    case 'known-violation':
-      return `known violation \`${evidence.baselineId}\` in the baseline, not widened by this PR`
-    default:
-      return 'none'
-  }
-}
-
-function modelComplete(result: ReviewResult): boolean {
-  const model = result.model
-  return !!model && !model.stopped && model.finders.every((f) => f.status === 'ok')
 }
 
 function where(candidate: { file: string; line: number; endLine: number }): string {

@@ -193,6 +193,18 @@ describe('runModelStage', () => {
     expect((await run).verifications.map((v) => v.candidate.finder)).toEqual(['combined'])
   })
 
+  it('verifies different claims two finders made about the same lines', async () => {
+    const { run } = stage((call) =>
+      call.role === 'finder'
+        ? { ok: true, output: candidateOutput(10, { summary: `claim from ${call.id}` }) }
+        : { ok: true, output: { outcome: 'unsure', evidence: { kind: 'none' }, explanation: '?' } },
+    )
+    expect((await run).verifications.map((v) => v.candidate.finder)).toEqual([
+      'combined',
+      'deep-money',
+    ])
+  })
+
   it('leaves candidates unverified when the time ceiling is near, and says the review stopped', async () => {
     let now = 0
     const { run, calls } = stage(

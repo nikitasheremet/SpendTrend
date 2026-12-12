@@ -54,13 +54,17 @@ export function judgeEvidence(
   if (claim.outcome === 'unsure') return unverified(`verifier unsure: ${claim.explanation}`)
   const problem =
     claim.outcome === 'confirmed'
-      ? findingProblem(claim.evidence, facts)
+      ? findingProblem(candidate, claim.evidence, facts)
       : refutationProblem(candidate, claim.evidence, facts)
   return problem ? unverified(problem) : { status: claim.outcome }
 }
 
-function findingProblem(evidence: Evidence, facts: EvidenceFacts): string | undefined {
-  if (evidence.kind === 'failing-test') return testProblem(evidence, facts, 'failed')
+function findingProblem(
+  candidate: Candidate,
+  evidence: Evidence,
+  facts: EvidenceFacts,
+): string | undefined {
+  if (evidence.kind === 'failing-test') return testProblem(candidate, evidence, facts, 'failed')
   if (evidence.kind === 'trace') return traceProblem(evidence, facts)
   return 'the verifier confirmed it with no failing test or trace'
 }
@@ -70,7 +74,7 @@ function refutationProblem(
   evidence: Evidence,
   facts: EvidenceFacts,
 ): string | undefined {
-  if (evidence.kind === 'passing-test') return testProblem(evidence, facts, 'passed')
+  if (evidence.kind === 'passing-test') return testProblem(candidate, evidence, facts, 'passed')
   if (evidence.kind === 'trace') {
     if (candidate.tier === 1)
       return 'a tier 1 candidate needs a passing test to be refuted, not a trace'
@@ -80,13 +84,17 @@ function refutationProblem(
   return 'the verifier dropped it with no refutation evidence'
 }
 
+/** Only the verifier's own test counts: an existing test that passes says nothing about the claimed input. */
 function testProblem(
+  candidate: Candidate,
   evidence: Evidence,
   facts: EvidenceFacts,
   expected: 'passed' | 'failed',
 ): string | undefined {
   const name = `\`${evidence.testName ?? '?'}\` in ${evidence.testFile ?? '?'}`
   if (!evidence.testFile || !evidence.testName) return 'the verifier named no test file and test'
+  if (!evidence.testFile.includes(`.pr-review-${candidate.id}.`))
+    return `its test ${evidence.testFile} is not one the verifier wrote for this candidate`
   if (facts.testStatus === expected) return undefined
   if (facts.testStatus === undefined || facts.testStatus === 'missing')
     return `its test ${name} did not run when the script re-ran it`
