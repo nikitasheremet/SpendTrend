@@ -131,6 +131,10 @@ async function reviewInScratch(
   })
   const checks = selectChecks([...new Set(hunks.map((h) => h.file))], {
     postgresUp: await isPostgresUp(),
+    coverage: {
+      frontend: hasCoverageProvider(scratch, 'packages/frontend'),
+      backend: hasCoverageProvider(scratch, 'packages/backend'),
+    },
   })
   const node = nodePrefix(
     readOrUndefined(path.join(scratch, '.github', 'workflows', 'pr_checks.yml')) ?? '',
@@ -190,9 +194,15 @@ async function reviewInScratch(
       },
       {
         claude: claudeCli,
-        runTest: (file, name) => runTestFile(scratch, file, name).status,
+        runTest: (file, name, timeoutMs) =>
+          runTestFile(scratch, file, name, Math.min(timeoutMs, 10 * 60_000)).status,
         now: Date.now,
       },
+    )
+    // the report quotes verifier answers briefly; keep them whole next to the run's other output
+    writeFileSync(
+      path.join(runDir, 'verifications.json'),
+      JSON.stringify(model.verifications, null, 2),
     )
   }
   return {
@@ -209,7 +219,10 @@ async function reviewInScratch(
       stoppedChecks.length > 0
         ? { reason: 'time ceiling', notChecked: stoppedChecks.map((c) => c.label) }
         : null,
-    warnings: node.warning ? [node.warning] : [],
+    warnings: [
+      ...(node.warning ? [node.warning] : []),
+      ...checks.flatMap((c) => (c.note ? [c.note] : [])),
+    ],
     checksNode: node.ciNode,
     durationMs: Date.now() - time.started,
     riskMap,
@@ -414,6 +427,11 @@ function workItemFile(dir: string, id: string): string | undefined {
     }
   }
   return undefined
+}
+
+function hasCoverageProvider(root: string, pkg: string): boolean {
+  const manifest = readOrUndefined(path.join(root, pkg, 'package.json'))
+  return manifest !== undefined && manifest.includes('"@vitest/coverage-v8"')
 }
 
 function readOrUndefined(file: string): string | undefined {

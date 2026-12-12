@@ -57,7 +57,11 @@ export const VERIFICATION_SCHEMA = {
         },
         testFile: { type: 'string', description: 'path from the repo root' },
         testName: { type: 'string', description: 'the full test name, describe blocks included' },
-        input: { type: 'string' },
+        input: {
+          type: 'string',
+          description:
+            'an input or state that can occur with the code, data and config at the head as they are',
+        },
         steps: {
           type: 'array',
           items: {
@@ -102,7 +106,7 @@ export function finderPrompt(plan: FinderPlan, context: ReviewContext, riskMap: 
           ...plan.area!.invariants.map((rule) => `- ${rule}`),
         ]
   return [
-    `Review a SpendTrend pull request and list every possible problem as a candidate. You are a finder: report anything plausible, with a concrete failure scenario. A separate verifier will try to refute each candidate, so do not filter for confidence. Do not report style unless it breaks a rule in AGENTS.md.`,
+    `Review a SpendTrend pull request and list every possible problem as a candidate. You are a finder: report anything plausible, with a concrete failure scenario that can happen with the head as it is: a real user action, data the app already stores or accepts, config in the repo. Not "if someone later adds X". A separate verifier will try to refute each candidate, so do not filter for confidence. Do not report style unless it breaks a rule in AGENTS.md.`,
     '',
     ...focus,
     '',
@@ -148,6 +152,7 @@ export function verifierPrompt(
     '   - It passes: `refuted`, kind `passing-test`.',
     '   The review re-runs the named test itself, so name exactly one test.',
     '2. A concrete trace (kind `trace`): the input, each step as file and line in the head with what happens there, and the output. Confirms with the wrong output, or refutes with the right one. A tier 1 candidate can only be refuted by a passing test.',
+    'Only inputs that can occur with the head as it is count: a real user action, data the app already stores or accepts, config in the repo. A failure that needs a change nobody has made yet (a token, file, caller or refactor that does not exist) is not a finding: refute it with a trace of what the head actually does, or answer `unsure`. The same goes for a test that is thin but checks nothing wrong.',
     '3. A known violation (kind `known-violation`, `baselineId`): the candidate is existing code already listed below and the PR adds no line of it. If the PR adds or widens such code, it is not known: report it.',
     'If you have none of these, answer `unsure` and say what you could not check.',
     '',

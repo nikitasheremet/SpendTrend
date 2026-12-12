@@ -32,7 +32,12 @@ export function vitestCommand(file: string): { cwd: string; args: string[] } | u
   return undefined
 }
 
-export function runTestFile(root: string, file: string, testName?: string): TestRun {
+export function runTestFile(
+  root: string,
+  file: string,
+  testName?: string,
+  timeoutMs = 10 * 60_000,
+): TestRun {
   const command = vitestCommand(file)
   if (!command) return { tests: [], status: 'missing', output: `no vitest config covers ${file}` }
   const out = mkdtempSync(path.join(tmpdir(), 'pr-review-test-'))
@@ -54,7 +59,7 @@ export function runTestFile(root: string, file: string, testName?: string): Test
       cwd: path.join(root, command.cwd),
       encoding: 'utf8',
       env: { ...process.env, CI: 'true', FORCE_COLOR: '0', NO_COLOR: '1' },
-      timeout: 10 * 60_000,
+      timeout: timeoutMs,
     })
     const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(-60).join('\n')
     const tests = readTests(report)
