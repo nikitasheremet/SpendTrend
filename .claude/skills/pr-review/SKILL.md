@@ -4,9 +4,9 @@ description: Review a SpendTrend PR or branch with the risk-tiered PR review age
 argument-hint: <PR number | branch>
 ---
 
-# PR review (phase P0)
+# PR review (phase P1)
 
-Spec: the vault's `PRD - PR review agent` (W-0100). This is phase P0 (W-0101): the deterministic stage only. Scripts tier, check and measure. There is no model verdict yet, so the report **never** says `clear`.
+Spec: the vault's `PRD - PR review agent` (W-0100). This is phase P1 (W-0102): the deterministic stage (W-0101), then model finders and a refuting verifier. Scripts decide the verdict (ADR-0005): `issues` when a finding is confirmed with evidence the script checked, else `clear-with-checks` (or `too-large`). The report **never** says `clear` in P1.
 
 ## Run it
 
@@ -18,10 +18,11 @@ npx tsx .claude/skills/pr-review/scripts/review.ts <PR number | branch> --post
 
 - Pass `--post` only for a PR number: it posts the report as the PR's single review comment, or updates it.
 - For a branch, leave `--post` off. The base is `origin/dev`.
+- `--no-model` runs the deterministic stage only.
 - It writes the report to `.claude/reviews/<PR or branch>-<head SHA>.md` in the main checkout and prints it.
-- It can take several minutes (it runs `npm ci` and the checks in a scratch worktree). The time ceiling is 30 minutes.
+- It takes up to 30 minutes (the time ceiling): `npm ci` and the checks, then the model passes. Run it in the background and wait for it to finish, rather than inside a Bash call's default timeout.
 
-Then show the user the report's verdict line and its "For you to look at" list, and stop. Do not add a verdict, findings or opinions of your own in P0: the report is the output.
+Then show the user the report's verdict line, its confirmed findings and its "For you to look at" list, and stop. Do not add a verdict, findings or opinions of your own: the report is the output.
 
 ## What the script does
 
@@ -32,7 +33,17 @@ Then show the user the report's verdict line and its "For you to look at" list, 
 5. Collects changed-line coverage from `vitest --coverage` (v8) (`scripts/coverage.ts`).
 6. Fails the "tree unchanged" check if `git status --porcelain` shows anything afterwards.
 7. Checks the risk map covers every tracked file (`scripts/checkMap.ts` runs the same check alone).
-8. Renders `report-template.md` (`scripts/report.ts`) and records time per check in `.claude/reviews/metrics.jsonl`.
+8. **Finders** (`scripts/finders.ts`, prompts in `scripts/prompts.ts`): one combined pass over the PR (spec, correctness, data, tests), plus one deep pass per tier 1 area touched, given that area's invariants and its known violations. Each is a headless `claude -p` with read-only tools and a JSON schema for its candidates. Over the size limit, only the deep passes run.
+9. **Verifier** (`scripts/modelStage.ts`): a fresh `claude -p` per candidate, told to refute it. It may only create test files named `*.pr-review-<candidate>.test.ts` and run them with `scripts/runTest.ts`.
+10. **Evidence, judged by script** (`scripts/evidence.ts`). The script re-runs the verifier's named test itself:
+    - confirmed: the test fails on the head, or a trace whose every step is a real file and line in the head;
+    - refuted: the test passes, a trace (tier 2 and 3 only), or a known violation whose paths hold the file and none of whose lines the PR added;
+    - anything else goes to "For you to look at" with the reason.
+      Failing tests are attached as a patch. Then every file the verifiers wrote is removed and any tracked file they changed is restored and reported.
+11. **`ack N`**: when the owner replies `ack N` on the PR (a line of its own, from the `gh` login), item N of the report that was up at the time is folded into "acknowledged items" on later reviews, until its lines change. Each posting saves its item keys in `<report>.items.json`.
+12. Renders `report-template.md` (`scripts/report.ts`) and records time, checks and model cost in `.claude/reviews/metrics.jsonl`.
+
+A dry run without a model: set `PR_REVIEW_CLAUDE_BIN` to a script that prints `claude -p --output-format json` output.
 
 ## Automatic trigger
 

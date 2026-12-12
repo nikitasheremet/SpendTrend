@@ -122,7 +122,14 @@ function runClaude(
       ],
       {
         cwd,
-        env: { ...process.env, PR_REVIEW_RUNNING: '1', PR_REVIEW_STARTED_AT: String(started) },
+        env: {
+          ...process.env,
+          PR_REVIEW_RUNNING: '1',
+          PR_REVIEW_STARTED_AT: String(started),
+          // review.ts runs for up to the time ceiling inside one Bash call
+          BASH_DEFAULT_TIMEOUT_MS: String(HARD_LIMIT_MS),
+          BASH_MAX_TIMEOUT_MS: String(HARD_LIMIT_MS),
+        },
         stdio: ['ignore', 'pipe', 'inherit'],
         detached: true,
       },

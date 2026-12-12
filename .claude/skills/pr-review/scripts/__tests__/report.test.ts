@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { renderReport, verdictFor, type ReviewResult } from '../report'
+import type { Candidate } from '../finders'
+import type { ModelStageResult, Verification } from '../modelStage'
+import { lookAtItems, renderReport, verdictFor, type ReviewResult } from '../report'
 import { loadRiskMap } from '../riskMap'
 import type { TieredHunk } from '../tiering'
 
@@ -51,13 +53,30 @@ function result(overrides: Partial<ReviewResult> = {}): ReviewResult {
     warnings: [],
     durationMs: 60_000,
     riskMap,
+    model: null,
+    ackedKeys: [],
     ...overrides,
   }
 }
 
 describe('verdictFor', () => {
-  it('never says clear in P0, even when every check passes', () => {
+  it('never says clear in P1, even when every check passes and nothing was found', () => {
     expect(verdictFor(result())).toBe('clear-with-checks')
+  })
+
+  it('says issues when any finding is confirmed, even over the size limit', () => {
+    expect(verdictFor(result({ model: model([verification('confirmed')]) }))).toBe('issues')
+    expect(
+      verdictFor(
+        result({
+          size: { counted: 900, raw: 900, limit: 800, overLimit: true },
+          model: model([verification('confirmed')]),
+        }),
+      ),
+    ).toBe('issues')
+    expect(verdictFor(result({ model: model([verification('unverified')]) }))).toBe(
+      'clear-with-checks',
+    )
   })
 
   it('says too-large over the size limit', () => {
@@ -188,7 +207,7 @@ describe('renderReport', () => {
     const gates = section(report, 'Gates for clear')
     expect(gates).toMatch(/passed/)
     expect(gates).toContain('mechanical checks')
-    expect(gates).toContain('phase P0 never allows clear')
+    expect(gates).toContain('phase P1 never allows clear')
   })
 
   it('says when the review hit the time ceiling and what it did not check', () => {
@@ -210,6 +229,163 @@ describe('renderReport', () => {
     expect(report).toContain('Not checked: frontend build')
   })
 })
+
+describe('renderReport with the model stage', () => {
+  it('lists confirmed findings with what breaks, the evidence and the test patch', () => {
+    const report = renderReport(
+      result({
+        model: model([
+          verification('confirmed', {
+            claim: {
+              outcome: 'confirmed',
+              evidence: {
+                kind: 'failing-test',
+                testFile: 'x.pr-review-c1.test.ts',
+                testName: 'nets',
+              },
+              explanation: 'it fails',
+              userImpact: 'Totals count paid-back expenses in full.',
+            },
+            patch: '+++ b/x.pr-review-c1.test.ts\n+it()',
+          }),
+        ]),
+      }),
+    )
+    const findings = section(report, 'Findings (confirmed)')
+    expect(findings).toContain(
+      '1. [tier 1] packages/frontend/src/helpers/dataSummaryCalculations/total.ts:10. Uses the amount instead of the net amount',
+    )
+    expect(findings).toContain('Totals count paid-back expenses in full.')
+    expect(findings).toContain('Evidence: failing test `nets` in `x.pr-review-c1.test.ts`')
+    expect(findings).toContain('```diff\n+++ b/x.pr-review-c1.test.ts')
+  })
+
+  it('puts unverified candidates in "For you to look at" with why, and folds refuted ones with their evidence', () => {
+    const report = renderReport(
+      result({
+        model: model([
+          verification('unverified', { note: 'verifier unsure: no fixture' }),
+          verification('refuted', {
+            candidate: { ...candidate, id: 'c2', line: 30, endLine: 30, summary: 'Off by one' },
+            claim: {
+              outcome: 'refuted',
+              evidence: { kind: 'passing-test', testFile: 't.test.ts', testName: 'month end' },
+              explanation: 'the boundary is right',
+            },
+          }),
+        ]),
+      }),
+    )
+    const lookAt = section(report, 'For you to look at')
+    expect(lookAt).toContain(
+      '[tier 1] packages/frontend/src/helpers/dataSummaryCalculations/total.ts:10. Possible problem (combined finder, unverified): Uses the amount instead of the net amount',
+    )
+    expect(lookAt).toContain('verifier unsure: no fixture')
+    expect(report).toContain('<details><summary>1 refuted candidate</summary>')
+    expect(report).toContain('Off by one')
+    expect(report).toContain('passing test `month end`')
+  })
+
+  it('fails gate 6 and lists the problem when a finder failed or the review stopped', () => {
+    const report = renderReport(
+      result({
+        model: {
+          ...model([]),
+          finders: [{ id: 'deep-money', status: 'failed', reason: 'exit code 1', candidates: 0 }],
+        },
+      }),
+    )
+    expect(section(report, 'For you to look at')).toContain(
+      '[review] Finder deep-money failed: exit code 1',
+    )
+    expect(section(report, 'Gates for clear')).toContain(
+      '6. ✗ no candidate dropped without refutation evidence',
+    )
+    const ok = renderReport(result({ model: model([]) }))
+    expect(section(ok, 'Gates for clear')).toContain('6. ✓ no candidate dropped')
+  })
+
+  it('folds items the owner acknowledged, out of the numbering', () => {
+    const base = result({
+      hunks: [
+        hunk('packages/frontend/src/views/A.vue', 2, ['frontend-features']),
+        hunk('packages/frontend/src/views/B.vue', 2, ['frontend-features']),
+      ],
+    })
+    const items = lookAtItems(base)
+    expect(items.map((i) => i.n)).toEqual([1, 2])
+    const acked = renderReport({ ...base, ackedKeys: [items[0].key] })
+    const lookAt = section(acked, 'For you to look at')
+    expect(lookAt).toContain('1. [tier 2] packages/frontend/src/views/B.vue')
+    expect(lookAt).toContain('<details><summary>1 acknowledged item</summary>')
+    expect(lookAtItems({ ...base, ackedKeys: [items[0].key] }).map((i) => i.n)).toEqual([1])
+  })
+
+  it('keeps an item key while its lines are the same, and changes it when they change', () => {
+    const a = lookAtItems(
+      result({ hunks: [hunk('packages/frontend/src/views/A.vue', 2, ['frontend-features'])] }),
+    )
+    const same = lookAtItems(
+      result({
+        hunks: [
+          hunk('packages/frontend/src/views/A.vue', 2, ['frontend-features'], {
+            newStart: 40,
+            newEnd: 42,
+          }),
+        ],
+      }),
+    )
+    const changed = lookAtItems(
+      result({
+        hunks: [
+          hunk('packages/frontend/src/views/A.vue', 2, ['frontend-features'], { added: ['y'] }),
+        ],
+      }),
+    )
+    expect(same[0].key).toBe(a[0].key)
+    expect(changed[0].key).not.toBe(a[0].key)
+  })
+
+  it('records hunks a deep finder walked through as traced', () => {
+    const tier1 = hunk('packages/frontend/src/helpers/dataSummaryCalculations/total.ts', 1, [
+      'money',
+    ])
+    const report = renderReport(
+      result({
+        hunks: [tier1],
+        model: { ...model([]), finders: [{ id: 'deep-money', status: 'ok', candidates: 0 }] },
+      }),
+    )
+    expect(section(report, 'Coverage')).toContain('| 1 | traced | deep finder deep-money |')
+  })
+})
+
+const candidate: Candidate = {
+  id: 'c1',
+  finder: 'combined',
+  file: 'packages/frontend/src/helpers/dataSummaryCalculations/total.ts',
+  line: 10,
+  endLine: 10,
+  tier: 1,
+  summary: 'Uses the amount instead of the net amount',
+  failureScenario: 'amount 100, paid back 40 counts 100',
+}
+
+function verification(
+  status: Verification['status'],
+  extra: Partial<Verification> = {},
+): Verification {
+  return { candidate, status, ...extra }
+}
+
+function model(verifications: Verification[]): ModelStageResult {
+  return {
+    finders: [{ id: 'combined', status: 'ok', candidates: verifications.length }],
+    verifications,
+    stopped: false,
+    treeRestored: [],
+  }
+}
 
 function section(report: string, title: string): string {
   const start = report.indexOf(`## ${title}`)

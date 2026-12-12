@@ -5,6 +5,7 @@ Instructions for any AI coding agent (Claude, Codex, etc.) working in this repos
 ## Repo structure
 
 npm workspaces monorepo:
+
 - `packages/frontend` — Vue 3 app
 - `packages/backend` — Koa/Hono API, Drizzle ORM (Postgres)
 - `contracts` — shared TypeScript types built via `tsc -b`
@@ -56,7 +57,7 @@ detail after, the way a newspaper article leads with the headline:
   helper referenced above its own definition still resolves correctly at call
   time.
 - **Consts**: `const` is **not** hoisted (temporal dead zone), so any `const`
-  referenced inside a function above it must be declared *before* that
+  referenced inside a function above it must be declared _before_ that
   function, not after. Do not rely on hoisting for consts the way you can for
   function declarations.
 
@@ -120,8 +121,10 @@ Opening a PR with `gh pr create` starts an automatic review in the background
 3. In the PR body, say which "For you to look at" items you addressed and how.
    Leave the rest for the owner.
 
-The report never says `clear` yet: phase P0 only tiers, runs checks and
-measures coverage. Run it by hand with `/pr-review <PR# or branch>`.
+Confirmed findings come with evidence the review checked itself (a failing
+test, attached as a patch, or a trace through real lines). The report never
+says `clear` yet (phase P1). Never reply `ack N` to the report: only the owner
+acknowledges items. Run it by hand with `/pr-review <PR# or branch>`.
 
 ## Agent skills
 

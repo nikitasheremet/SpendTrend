@@ -48,6 +48,8 @@ How the PR reviewer decides how much damage a bug in a hunk could do. `risk-map.
 
 ## Content triggers
 
+Each trigger in `risk-map.json` may list `areas`: the tier 1 areas whose deep finder reviews a hunk the trigger moved to tier 1. A trigger with no areas (test and suppression triggers) is left to the combined finder.
+
 Matched against the changed lines of each hunk. Any match moves the hunk to tier 1.
 
 | Trigger                                                    | Lines   | Pattern                                                                                                                                          | Notes                                             |
@@ -73,6 +75,8 @@ Matched against the changed lines of each hunk. Any match moves the hunk to tier
 
 Existing code that already breaks an invariant. The reviewer reports only new or wider violations. Remove an entry when its fix lands.
 
-| Invariant                                                      | Where                                                                        | Detail                                                                                 | Fixed by         |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------- |
-| Every read, update and delete where clause includes accountId. | `packages/backend/src/*/handler/** and packages/backend/src/*/repository/**` | Handlers take accountId from the request, and update/delete queries filter by id only. | no work item yet |
+Finders get the baseline entries for their area. A verifier may drop a candidate as a known violation only when the candidate's file matches the entry's paths and none of its lines were added by the PR: new code that breaks the invariant widens the violation and is still reported.
+
+| Id                 | Area   | Invariant                                                      | Where                                                                       | Detail                                                                                 | Fixed by |
+| ------------------ | ------ | -------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------- |
+| `tenant-isolation` | `auth` | Every read, update and delete where clause includes accountId. | `packages/backend/src/*/handler/**`, `packages/backend/src/*/repository/**` | Handlers take accountId from the request, and update/delete queries filter by id only. | W-0106   |
