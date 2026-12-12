@@ -307,57 +307,66 @@
       "description": "money and date fields",
       "pattern": "\\b(amount|paidBackAmount|netAmount|date)\\b",
       "flags": "i",
-      "side": "both"
+      "side": "both",
+      "areas": ["money", "dates"]
     },
     {
       "id": "tier1-helpers",
       "description": "calls to tier 1 helpers",
       "pattern": "\\b(decimalToInteger|integerToDecimal|showNumberAsDollar|cleanNumber|scramblePaste|formatDate|getTotalAmountForMonth|removeDuplicates)\\b",
-      "side": "both"
+      "side": "both",
+      "areas": ["money", "dates", "paste-parsing", "privacy", "drafts"]
     },
     {
       "id": "paste-data",
       "description": "paste data",
       "pattern": "\\blastPaste\\b|clipboardData|text/html",
-      "side": "both"
+      "side": "both",
+      "areas": ["paste-parsing", "privacy"]
     },
     {
       "id": "browser-storage",
       "description": "localStorage or sessionStorage",
       "pattern": "\\b(localStorage|sessionStorage)\\b",
-      "side": "both"
+      "side": "both",
+      "areas": ["drafts"]
     },
     {
       "id": "tenant-fields",
       "description": "tenant fields",
       "pattern": "\\b(accountId|userId|sessionUser)\\b",
-      "side": "both"
+      "side": "both",
+      "areas": ["auth"]
     },
     {
       "id": "contract-ids",
       "description": "id fields in contracts",
       "pattern": "\\b(id|\\w+Id)\\b",
       "side": "both",
-      "files": ["contracts/**"]
+      "files": ["contracts/**"],
+      "areas": ["auth"]
     },
     {
       "id": "environment",
       "description": "environment",
       "pattern": "\\b(NODE_ENV|APP_ENV)\\b|import\\.meta\\.env|process\\.env|--mode\\b|\\bmode\\s*[:=]",
-      "side": "both"
+      "side": "both",
+      "areas": ["build"]
     },
     {
       "id": "external-host",
       "description": "a new external host or fetch target",
       "pattern": "https?://|\\bfetch\\s*\\(",
-      "side": "added"
+      "side": "added",
+      "areas": ["privacy"]
     },
     {
       "id": "new-dependency",
       "description": "a new runtime dependency",
       "pattern": "^\\s*\"(@[\\w.-]+/)?[\\w.-]+\"\\s*:\\s*\"[\\^~]?\\d",
       "side": "added",
-      "files": ["package.json", "packages/*/package.json"]
+      "files": ["package.json", "packages/*/package.json"],
+      "areas": ["build"]
     },
     {
       "id": "removed-tests",
@@ -401,10 +410,12 @@
   "sizeLimit": 800,
   "knownViolations": [
     {
+      "id": "tenant-isolation",
+      "area": "auth",
       "invariant": "Every read, update and delete where clause includes accountId.",
-      "where": "packages/backend/src/*/handler/** and packages/backend/src/*/repository/**",
+      "paths": ["packages/backend/src/*/handler/**", "packages/backend/src/*/repository/**"],
       "detail": "Handlers take accountId from the request, and update/delete queries filter by id only.",
-      "workItem": null
+      "workItem": "W-0106"
     }
   ]
 }

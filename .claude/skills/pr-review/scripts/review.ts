@@ -1,12 +1,13 @@
 /**
- * The deterministic stage of the PR review (PRD R4), phase P0.
+ * The PR review (PRD R4, R5), phase P1.
  *
- *   npx tsx .claude/skills/pr-review/scripts/review.ts <PR number | branch> [--post] [--keep-worktree]
+ *   npx tsx .claude/skills/pr-review/scripts/review.ts <PR number | branch> [--post] [--no-model] [--keep-worktree]
  *
  * Checks out the head SHA in a scratch worktree, tiers every hunk, finds one-hop callers, runs the
- * checks the change needs, collects changed-line coverage, and writes the report to
- * .claude/reviews/<id>-<head SHA>.md in the main checkout. --post also posts it as the PR comment.
- * Exits 0 whenever a report was written, whatever the verdict.
+ * checks the change needs and collects changed-line coverage (the deterministic stage). Then finders
+ * and a verifier per candidate run as headless Claude processes, and the script judges their evidence
+ * (the model stage; --no-model skips it). Writes the report to .claude/reviews/<id>-<head SHA>.md in
+ * the main checkout. --post also posts it as the PR comment. Exits 0 whenever a report was written.
  */
 import {
   appendFileSync,
@@ -19,15 +20,19 @@ import {
 } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { ackedKeys, type Posting } from './acks'
 import { findOneHopCallers } from './callers'
 import { isPostgresUp, nodePrefix, runChecks, selectChecks, type CheckResult } from './checks'
 import { changedLineCoverage, type ChangedLines, type FileCoverage } from './coverage'
 import { git, reportPath, reviewsDir, run } from './git'
 import { reviewStartedAt, TIME_CEILING, TIME_LIMIT_MS } from './limits'
-import { postReport } from './postComment'
-import { renderReport, verdictFor, type ReviewResult } from './report'
+import { planFinders } from './finders'
+import { claudeCli, runModelStage, type ModelStageResult } from './modelStage'
+import { postReport, readComments } from './postComment'
+import { lookAtItems, renderReport, verdictFor, type ReviewResult } from './report'
 import { acquireRunLock } from './reviewState'
 import { isTestFile, loadRiskMap, RISK_MAP_PATH, unmatchedPaths } from './riskMap'
+import { runTestFile } from './runTest'
 import { countSize, type FileLineCounts } from './size'
 import { tierHunks } from './tiering'
 
@@ -40,7 +45,7 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2)
   const targetArg = args.find((arg) => !arg.startsWith('--'))
   if (!targetArg)
-    throw new Error('usage: review.ts <PR number | branch> [--post] [--keep-worktree]')
+    throw new Error('usage: review.ts <PR number | branch> [--post] [--no-model] [--keep-worktree]')
   const started = reviewStartedAt()
   const deadline = started + TIME_LIMIT_MS
   const cwd = process.cwd()
@@ -62,12 +67,29 @@ async function main(): Promise<void> {
     rmSync(runDir, { recursive: true, force: true })
     mkdirSync(runDir, { recursive: true })
     addScratchWorktree(cwd, scratch, target.headSha)
-    const result = await reviewInScratch(target, scratch, runDir, { started, deadline })
+    const acks = target.pr ? readAcks(cwd, outDir, target.pr) : { keys: [], warning: undefined }
+    const result = await reviewInScratch(target, scratch, runDir, {
+      started,
+      deadline,
+      model: !args.includes('--no-model'),
+    })
+    result.ackedKeys = acks.keys
+    if (acks.warning) result.warnings.push(acks.warning)
     const report = renderReport(result)
     const file = reportPath(cwd, id, target.headSha)
     writeFileSync(file, report)
     recordMetrics(outDir, id, result)
-    if (args.includes('--post') && target.pr) postReport(cwd, target.pr, file)
+    if (args.includes('--post') && target.pr) {
+      const posting: Posting = {
+        postedAt: postReport(cwd, target.pr, file),
+        items: lookAtItems(result).map(({ n, key }) => ({ n, key })),
+      }
+      // one file per posting, so an ack is matched to the numbering that was up when it was written
+      writeFileSync(
+        file.replace(/\.md$/, `-${Date.parse(posting.postedAt)}.items.json`),
+        JSON.stringify(posting, null, 2),
+      )
+    }
     console.log(`Report: ${file}\n`)
     console.log(report)
   } finally {
@@ -80,7 +102,7 @@ async function reviewInScratch(
   target: Target,
   scratch: string,
   runDir: string,
-  time: { started: number; deadline: number },
+  time: { started: number; deadline: number; model: boolean },
 ): Promise<ReviewResult> {
   const diff = git(
     [
@@ -135,15 +157,53 @@ async function reviewInScratch(
     { isTest: (file) => isTestFile(file, riskMap) },
   )
   const stoppedChecks = checkResults.filter((c) => c.reason === TIME_CEILING)
+  // the tree is checked before the model stage, whose verifiers write tests and clean up after
+  const treeChanges = git(['status', '--porcelain'], scratch).split('\n').filter(Boolean)
+  const workItem = findWorkItem(target)
+  const size = countSize(parseNumstat(numstat), riskMap)
+  const diffFile = path.join(runDir, 'diff.patch')
+  writeFileSync(diffFile, diff)
+  let model: ModelStageResult | null = null
+  let modelSkipped: string | undefined
+  if (!time.model) modelSkipped = 'run with --no-model'
+  else if (hunks.length === 0) modelSkipped = 'no changed hunks'
+  else if (Date.now() >= time.deadline) modelSkipped = TIME_CEILING
+  else {
+    model = await runModelStage(
+      {
+        plans: planFinders(hunks, riskMap, { tooLarge: size.overLimit }),
+        hunks,
+        riskMap,
+        root: scratch,
+        runDir,
+        context: {
+          title: target.title,
+          body: target.body,
+          baseSha: target.baseSha,
+          headSha: target.headSha,
+          diffFile,
+          workItem: workItem?.file
+            ? { id: workItem.id, file: workItem.file, text: readFileSync(workItem.file, 'utf8') }
+            : null,
+        },
+        deadline: time.deadline,
+      },
+      {
+        claude: claudeCli,
+        runTest: (file, name) => runTestFile(scratch, file, name).status,
+        now: Date.now,
+      },
+    )
+  }
   return {
     target,
-    workItem: findWorkItem(target),
-    size: countSize(parseNumstat(numstat), riskMap),
+    workItem: workItem && { id: workItem.id, found: workItem.found },
+    size,
     hunks,
     callers,
     coverage,
     checks: checkResults,
-    treeChanges: git(['status', '--porcelain'], scratch).split('\n').filter(Boolean),
+    treeChanges,
     mapGaps: unmatchedPaths(trackedFiles, riskMap),
     stopped:
       stoppedChecks.length > 0
@@ -153,6 +213,23 @@ async function reviewInScratch(
     checksNode: node.ciNode,
     durationMs: Date.now() - time.started,
     riskMap,
+    model,
+    modelSkipped,
+    ackedKeys: [],
+  }
+}
+
+/** Keys of items the owner acked on this PR. A gh failure costs the acks, not the review. */
+function readAcks(cwd: string, outDir: string, pr: number): { keys: string[]; warning?: string } {
+  try {
+    const postings = readdirSync(outDir)
+      .filter((name) => name.startsWith(`${pr}-`) && name.endsWith('.items.json'))
+      .map((name) => JSON.parse(readFileSync(path.join(outDir, name), 'utf8')) as Posting)
+    if (postings.length === 0) return { keys: [] }
+    const { owner, comments } = readComments(cwd, pr)
+    return { keys: [...ackedKeys(comments, postings, owner)] }
+  } catch (error) {
+    return { keys: [], warning: `could not read \`ack\` replies: ${String(error).slice(0, 200)}` }
   }
 }
 
@@ -196,7 +273,23 @@ function recordMetrics(outDir: string, id: string, result: ReviewResult): void {
       checks: Object.fromEntries(
         result.checks.map((c) => [c.id, { status: c.status, ms: c.durationMs }]),
       ),
-      stopped: result.stopped !== null,
+      stopped: result.stopped !== null || result.model?.stopped === true,
+      model: result.model && {
+        finders: result.model.finders.map((f) => ({
+          id: f.id,
+          status: f.status,
+          candidates: f.candidates,
+          costUsd: f.costUsd,
+          tokens: f.tokens,
+        })),
+        verifications: result.model.verifications.map((v) => ({
+          id: v.candidate.id,
+          tier: v.candidate.tier,
+          status: v.status,
+          costUsd: v.costUsd,
+          tokens: v.tokens,
+        })),
+      },
     }) + '\n',
   )
 }
@@ -298,7 +391,7 @@ function parseNumstat(numstat: string): FileLineCounts[] {
 }
 
 /** The linked work item: branch `w/NNNN`, else a `W-NNNN` in the title or body; found if the vault has it. */
-function findWorkItem(target: Target): { id: string; found: boolean } | null {
+function findWorkItem(target: Target): { id: string; found: boolean; file?: string } | null {
   const fromBranch = /^w\/(\d{4})\b/.exec(target.branch)
   const fromText = /\bW-(\d{4})\b/.exec(`${target.title}\n${target.body}`)
   const number = fromBranch?.[1] ?? fromText?.[1]
@@ -306,16 +399,21 @@ function findWorkItem(target: Target): { id: string; found: boolean } | null {
   const id = `W-${number}`
   const vault =
     process.env.PR_REVIEW_VAULT ?? path.join(homedir(), 'Documents', 'vaults', 'spend_trend')
-  return { id, found: hasWorkItem(path.join(vault, 'work'), id) }
+  const file = workItemFile(path.join(vault, 'work'), id)
+  return { id, found: file !== undefined, file }
 }
 
-function hasWorkItem(dir: string, id: string): boolean {
-  if (!existsSync(dir)) return false
+function workItemFile(dir: string, id: string): string | undefined {
+  if (!existsSync(dir)) return undefined
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isFile() && entry.name.startsWith(`${id} `) && entry.name.endsWith('.md')) return true
-    if (entry.isDirectory() && hasWorkItem(path.join(dir, entry.name), id)) return true
+    const full = path.join(dir, entry.name)
+    if (entry.isFile() && entry.name.startsWith(`${id} `) && entry.name.endsWith('.md')) return full
+    if (entry.isDirectory()) {
+      const found = workItemFile(full, id)
+      if (found) return found
+    }
   }
-  return false
+  return undefined
 }
 
 function readOrUndefined(file: string): string | undefined {

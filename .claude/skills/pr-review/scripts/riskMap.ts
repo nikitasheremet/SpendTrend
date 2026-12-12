@@ -24,6 +24,21 @@ export interface ContentTrigger {
   files?: string[]
   /** skip test files */
   excludeTests?: boolean
+  /** tier 1 areas whose deep finder reviews a hunk this trigger moved to tier 1 */
+  areas?: string[]
+}
+
+/** Existing code that already breaks an invariant (ADR-0005). Only new or wider violations are reported. */
+export interface KnownViolation {
+  id: string
+  /** the risk map area whose invariant it breaks */
+  area: string
+  invariant: string
+  /** globs of the files that hold the violation */
+  paths: string[]
+  detail: string
+  /** the work item that will fix it */
+  workItem: string | null
 }
 
 export interface RiskMap {
@@ -36,7 +51,7 @@ export interface RiskMap {
   testGlobs: string[]
   sizeExcluded: string[]
   sizeLimit: number
-  knownViolations: { invariant: string; where: string; detail: string; workItem: string | null }[]
+  knownViolations: KnownViolation[]
 }
 
 export const RISK_MAP_PATH = path.join(import.meta.dirname, '..', 'risk-map.json')
