@@ -24,7 +24,7 @@ import { ackedKeys, type Posting } from './acks'
 import { findOneHopCallers } from './callers'
 import { isPostgresUp, nodePrefix, runChecks, selectChecks, type CheckResult } from './checks'
 import { changedLineCoverage, type ChangedLines, type FileCoverage } from './coverage'
-import { git, reportPath, reviewsDir, run } from './git'
+import { git, mainCheckout, reportPath, reviewsDir, run } from './git'
 import { reviewStartedAt, TIME_CEILING, TIME_LIMIT_MS } from './limits'
 import { planFinders } from './finders'
 import { claudeCli, runModelStage, type ModelStageResult } from './modelStage'
@@ -163,7 +163,7 @@ async function reviewInScratch(
   const stoppedChecks = checkResults.filter((c) => c.reason === TIME_CEILING)
   // the tree is checked before the model stage, whose verifiers write tests and clean up after
   const treeChanges = git(['status', '--porcelain'], scratch).split('\n').filter(Boolean)
-  const workItem = findWorkItem(target)
+  const workItem = findWorkItem(target, scratch)
   const size = countSize(parseNumstat(numstat), riskMap)
   const diffFile = path.join(runDir, 'diff.patch')
   writeFileSync(diffFile, diff)
@@ -207,7 +207,7 @@ async function reviewInScratch(
   }
   return {
     target,
-    workItem: workItem && { id: workItem.id, found: workItem.found },
+    workItem: workItem && { id: workItem.id, found: workItem.found, noVault: workItem.noVault },
     size,
     hunks,
     callers,
@@ -403,17 +403,38 @@ function parseNumstat(numstat: string): FileLineCounts[] {
     })
 }
 
-/** The linked work item: branch `w/NNNN`, else a `W-NNNN` in the title or body; found if the vault has it. */
-function findWorkItem(target: Target): { id: string; found: boolean; file?: string } | null {
+/**
+ * The linked work item: branch `w/NNNN`, else a `W-NNNN` in the title or body; found if the vault has it.
+ * `noVault` when no vault was found to look in, e.g. a cloud session without the vault repo attached.
+ */
+function findWorkItem(
+  target: Target,
+  cwd: string,
+): { id: string; found: boolean; noVault?: boolean; file?: string } | null {
   const fromBranch = /^w\/(\d{4})\b/.exec(target.branch)
   const fromText = /\bW-(\d{4})\b/.exec(`${target.title}\n${target.body}`)
   const number = fromBranch?.[1] ?? fromText?.[1]
   if (!number) return null
   const id = `W-${number}`
-  const vault =
-    process.env.PR_REVIEW_VAULT ?? path.join(homedir(), 'Documents', 'vaults', 'spend_trend')
+  const vault = findVault(cwd)
+  if (!vault) return { id, found: false, noVault: true }
   const file = workItemFile(path.join(vault, 'work'), id)
   return { id, found: file !== undefined, file }
+}
+
+/**
+ * The vault (private repo nikitasheremet/spendtrend-vault): `PR_REVIEW_VAULT`, else the owner's
+ * local copy, else a clone next to the main checkout, as in a cloud session with both repos.
+ */
+function findVault(cwd: string): string | undefined {
+  if (process.env.PR_REVIEW_VAULT) return process.env.PR_REVIEW_VAULT
+  const besideRepo = path.dirname(mainCheckout(cwd))
+  const candidates = [
+    path.join(homedir(), 'Documents', 'vaults', 'spend_trend'),
+    path.join(besideRepo, 'spendtrend-vault'),
+    path.join(besideRepo, 'spend_trend'),
+  ]
+  return candidates.find((dir) => existsSync(path.join(dir, 'work')))
 }
 
 function workItemFile(dir: string, id: string): string | undefined {

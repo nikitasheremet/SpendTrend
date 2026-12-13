@@ -94,6 +94,11 @@ describe('renderReport', () => {
     )
   })
 
+  it('says the work item was not checked when there is no vault to look in', () => {
+    const report = renderReport(result({ workItem: { id: 'W-0066', found: false, noVault: true } }))
+    expect(report.split('\n')[0]).toContain('W-0066 not checked (no vault in this environment)')
+  })
+
   it('lists every tier 1 area touched, and every tier 1 item to look at with its invariants', () => {
     const report = renderReport(
       result({
