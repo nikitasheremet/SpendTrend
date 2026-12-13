@@ -50,6 +50,7 @@ export interface ReviewResult {
 /** Phase P1 has finders and a verifier but no clear gate yet: its verdicts are issues or clear-with-checks. */
 export const PHASE = 'P1'
 const SHOWN_TIER_2_3 = 5
+const BRIEF_LENGTH = 300
 const TEMPLATE_PATH = path.join(import.meta.dirname, '..', 'report-template.md')
 
 export function verdictFor(result: ReviewResult): Verdict {
@@ -265,7 +266,7 @@ function candidateItems(result: ReviewResult): LookAtItem[] {
       weight: candidate.endLine - candidate.line + 1,
       evidenceRank: 0,
       key: itemKey('candidate', candidate.file, candidate.contentKey ?? String(candidate.line)),
-      text: `[tier ${candidate.tier}] ${where(candidate)}. Possible problem (${candidate.finder} finder, unverified): ${withStop(candidate.summary)} Scenario: ${withStop(candidate.failureScenario)} Not settled because ${note ?? 'the verifier gave no evidence'}.`,
+      text: `[tier ${candidate.tier}] ${where(candidate)}. Possible problem (${candidate.finder} finder, unverified): ${withStop(candidate.summary)} Scenario: ${withStop(candidate.failureScenario)} Not settled because ${brief(note ?? 'the verifier gave no evidence')}.`,
     }))
 }
 
@@ -545,6 +546,14 @@ function capitalise(text: string): string {
 
 function where(candidate: { file: string; line: number; endLine: number }): string {
   return `${candidate.file}:${candidate.line}${candidate.endLine !== candidate.line ? `-${candidate.endLine}` : ''}`
+}
+
+/** A verifier's answer can run to paragraphs; the item keeps its start, the run folder keeps all of it. */
+function brief(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim().replace(/\.+$/, '')
+  if (flat.length <= BRIEF_LENGTH) return flat
+  const cut = flat.slice(0, flat.lastIndexOf(' ', BRIEF_LENGTH)).replace(/[\s,;:.]+$/, '')
+  return `${cut} … (full answer in verifications.json in the run folder)`
 }
 
 function withStop(text: string): string {

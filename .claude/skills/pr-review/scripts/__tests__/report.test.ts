@@ -286,6 +286,17 @@ describe('renderReport with the model stage', () => {
     expect(report).toContain('passing test `month end`')
   })
 
+  it('cuts a long verifier answer short in "For you to look at", at a word boundary', () => {
+    const long = `verifier unsure: ${'the input never reaches this branch today '.repeat(20)}`
+    const lookAt = section(
+      renderReport(result({ model: model([verification('unverified', { note: long })]) })),
+      'For you to look at',
+    )
+    const item = lookAt.split('\n').find((line) => line.includes('Possible problem'))!
+    expect(item.length).toBeLessThan(700)
+    expect(item).toMatch(/\w … \(full answer in verifications\.json in the run folder\)\.$/)
+  })
+
   it('fails gate 6 and lists the problem when a finder failed or the review stopped', () => {
     const report = renderReport(
       result({

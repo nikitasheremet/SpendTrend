@@ -14,6 +14,8 @@ export interface Check {
   coverage?: string
   /** set when the check applies but can't run; a skipped check blocks clear */
   skip?: string
+  /** something the report should say about how the check ran */
+  note?: string
 }
 
 export interface CheckResult {
@@ -41,7 +43,15 @@ const SHARED = [/^contracts\//, /^package\.json$/, /^package-lock\.json$/, /^tsc
  * The checks a change needs, chosen by what depends on the changed files rather than by CI's path filter.
  * Commands never fix, watch or write outside ignored build output.
  */
-export function selectChecks(changedFiles: string[], env: { postgresUp: boolean }): Check[] {
+export function selectChecks(
+  changedFiles: string[],
+  env: {
+    postgresUp: boolean
+    /** whether each package at the head has @vitest/coverage-v8; branches cut before it was added don't */
+    coverage?: { frontend: boolean; backend: boolean }
+  },
+): Check[] {
+  const hasCoverage = env.coverage ?? { frontend: true, backend: true }
   const shared = changedFiles.some((file) => SHARED.some((pattern) => pattern.test(file)))
   const frontend = shared || changedFiles.some((file) => file.startsWith('packages/frontend/'))
   const backend = shared || changedFiles.some((file) => file.startsWith('packages/backend/'))
@@ -69,8 +79,13 @@ export function selectChecks(changedFiles: string[], env: { postgresUp: boolean 
         id: 'frontend-unit',
         label: 'frontend unit',
         cwd,
-        command: ['npx', 'vitest', 'run', ...COVERAGE_ARGS],
-        coverage: 'coverage-frontend',
+        ...measured(
+          ['npx', 'vitest', 'run'],
+          'coverage-frontend',
+          hasCoverage.frontend,
+          'packages/frontend',
+          'frontend unit',
+        ),
       },
       { id: 'frontend-lint', label: 'frontend lint', cwd, command: ['npx', 'eslint', '.'] },
       { id: 'frontend-build', label: 'frontend build', cwd, command: ['npx', 'vite', 'build'] },
@@ -85,8 +100,13 @@ export function selectChecks(changedFiles: string[], env: { postgresUp: boolean 
         id: 'backend-unit',
         label: 'backend unit',
         cwd,
-        command: ['npx', 'vitest', 'run', 'src', '--passWithNoTests', ...COVERAGE_ARGS],
-        coverage: 'coverage-backend',
+        ...measured(
+          ['npx', 'vitest', 'run', 'src', '--passWithNoTests'],
+          'coverage-backend',
+          hasCoverage.backend,
+          'packages/backend',
+          'backend unit',
+        ),
       },
       {
         id: 'backend-build',
@@ -119,19 +139,32 @@ export function selectChecks(changedFiles: string[], env: { postgresUp: boolean 
         id: 'pr-review-skill-unit',
         label: 'pr-review unit',
         cwd: '.',
-        command: [
-          'npx',
-          'vitest',
-          'run',
-          '--config',
-          '.claude/skills/pr-review/vitest.config.ts',
-          ...COVERAGE_ARGS,
-        ],
-        coverage: 'coverage-skill',
+        ...measured(
+          ['npx', 'vitest', 'run', '--config', '.claude/skills/pr-review/vitest.config.ts'],
+          'coverage-skill',
+          hasCoverage.frontend || hasCoverage.backend,
+          'either package',
+          'pr-review unit',
+        ),
       },
     )
   }
   return checks
+}
+
+/** A unit run with v8 coverage, or without it (and a note why) when the head lacks the provider. */
+function measured(
+  command: string[],
+  coverageDir: string,
+  available: boolean,
+  where: string,
+  label: string,
+): Pick<Check, 'command' | 'coverage' | 'note'> {
+  if (available) return { command: [...command, ...COVERAGE_ARGS], coverage: coverageDir }
+  return {
+    command,
+    note: `${label} ran without coverage: @vitest/coverage-v8 is not in ${where} at the head, so its changed lines have no coverage record`,
+  }
 }
 
 /**

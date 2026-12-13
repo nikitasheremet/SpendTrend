@@ -26,6 +26,31 @@ describe('selectChecks', () => {
     expect(ids(['package-lock.json'])).toContain('frontend-build')
   })
 
+  it('runs unit tests without coverage when the head has no coverage dependency', () => {
+    const files = ['packages/frontend/src/a.ts', 'packages/backend/src/b.ts']
+    const checks = selectChecks(files, {
+      postgresUp: false,
+      coverage: { frontend: false, backend: true },
+    })
+    const frontend = checks.find((c) => c.id === 'frontend-unit')!
+    expect(frontend.coverage).toBeUndefined()
+    expect(frontend.command.join(' ')).not.toContain('--coverage')
+    expect(frontend.note).toMatch(/^frontend unit ran without coverage: @vitest\/coverage-v8/)
+    const backend = checks.find((c) => c.id === 'backend-unit')!
+    expect(backend.coverage).toBe('coverage-backend')
+    expect(backend.command.join(' ')).toContain('--coverage.enabled')
+  })
+
+  it('measures the skill tests when either package brings the coverage dependency', () => {
+    const skill = (coverage: { frontend: boolean; backend: boolean }) =>
+      selectChecks(['.claude/skills/pr-review/scripts/report.ts'], {
+        postgresUp: false,
+        coverage,
+      }).find((c) => c.id === 'pr-review-skill-unit')!
+    expect(skill({ frontend: false, backend: true }).coverage).toBe('coverage-skill')
+    expect(skill({ frontend: false, backend: false }).coverage).toBeUndefined()
+  })
+
   it('skips backend e2e with a reason unless Postgres is up', () => {
     const skipped = selectChecks(['packages/backend/src/app.ts'], { postgresUp: false }).find(
       (c) => c.id === 'backend-e2e',
