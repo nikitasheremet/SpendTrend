@@ -22,7 +22,7 @@ export interface ReviewResult {
     baseRef: string
     title: string
   }
-  workItem: { id: string; found: boolean } | null
+  workItem: { id: string; found: boolean; noVault?: boolean } | null
   size: Size
   hunks: TieredHunk[]
   callers: Caller[]
@@ -86,7 +86,7 @@ function header(result: ReviewResult): string {
   const parts = [
     `Verdict: ${verdictFor(result)}`,
     workItem
-      ? `${workItem.id} ${workItem.found ? 'linked' : 'not found in the vault'}`
+      ? `${workItem.id} ${workItem.found ? 'linked' : workItem.noVault ? 'not checked (no vault in this environment)' : 'not found in the vault'}`
       : 'no linked work item',
     `head ${shortSha(target.headSha)} on ${target.baseRef} ${shortSha(target.baseSha)}`,
     `${formatNumber(size.counted)} lines${size.overLimit ? ` (over the ${size.limit} limit: split this PR)` : ''}`,

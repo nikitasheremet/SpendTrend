@@ -1,6 +1,6 @@
 # Issue tracker: the spend_trend vault
 
-Work for this repo is planned and tracked in the **spend_trend Obsidian vault** at `~/Documents/vaults/spend_trend`, as plain Markdown files. It is a separate git repo, not part of this one.
+Work for this repo is planned and tracked in the **spend_trend Obsidian vault**, as plain Markdown files. It is a separate git repo, not part of this one: the private GitHub repo `nikitasheremet/spendtrend-vault`, cloned locally at `~/Documents/vaults/spend_trend`. A cloud session that works on a ticket needs both repos attached. The PR review looks for the vault at `~/Documents/vaults/spend_trend` or next to this repo; set `PR_REVIEW_VAULT` if it is elsewhere. Pull the vault before reading it and push it after editing it; vault edits go straight to its `master`, never a branch or PR.
 
 Before touching the vault, read its `AGENTS.md`. It is the authority on the schema, status rules and what needs the user's OK. This file only maps tracker operations onto it.
 
@@ -29,7 +29,7 @@ Paths below are relative to the vault root.
 - **Branches**: `w/<NNNN>`, the work item's number (e.g. `w/0026` for W-0026). Always cut from `dev`, in its own worktree at `.claude/worktrees/w-<NNNN>` (see `AGENTS.md` → Branching). Older branches were `issue/<n>` and `linear/SPE-<n>`.
 - **Commits**: name the item in the subject, e.g. `fix(frontend): … (W-0026)`.
 - **PRs**: open with `--base dev` and put the work item ID in the title or body. Merging does not close anything, so close the item in the vault by hand.
-- **Validate**: run `python3 tools/tree.py --check` after editing the vault. Commit vault changes in the vault repo, with a message that names the W-ids touched.
+- **Validate**: run `python3 tools/tree.py --check` after editing the vault. Commit vault changes in the vault repo, with a message that names the W-ids touched, and push them.
 
 ## Pull requests as a triage surface
 

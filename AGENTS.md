@@ -129,7 +129,7 @@ acknowledges items. Run it by hand with `/pr-review <PR# or branch>`.
 
 ### Issue tracker
 
-Work is planned and tracked in the spend_trend Obsidian vault (`~/Documents/vaults/spend_trend`) as `W-NNNN` work items, not in GitHub Issues or Linear. Read the vault's `AGENTS.md` before editing it. See `docs/agents/issue-tracker.md`.
+Work is planned and tracked in the spend_trend Obsidian vault as `W-NNNN` work items, not in GitHub Issues or Linear. The vault is the private repo `nikitasheremet/spendtrend-vault`, cloned locally at `~/Documents/vaults/spend_trend`. A cloud session needs both repos attached. Read the vault's `AGENTS.md` before editing it: pull first, push when done, `master` only. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
