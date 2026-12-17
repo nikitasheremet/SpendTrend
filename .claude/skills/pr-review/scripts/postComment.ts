@@ -80,6 +80,18 @@ function sendComment(cwd: string, pr: number, bodyFile: string): void {
       cwd,
     )
   } else {
-    run('gh', ['pr', 'comment', String(pr), '--body-file', bodyFile], cwd)
+    // `gh api`, not `gh pr comment`: cloud sessions' GitHub proxy refuses GraphQL
+    run(
+      'gh',
+      [
+        'api',
+        '--method',
+        'POST',
+        `repos/{owner}/{repo}/issues/${pr}/comments`,
+        '-F',
+        `body=@${bodyFile}`,
+      ],
+      cwd,
+    )
   }
 }

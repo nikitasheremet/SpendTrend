@@ -25,6 +25,7 @@ import { findOneHopCallers } from './callers'
 import { isPostgresUp, nodePrefix, runChecks, selectChecks, type CheckResult } from './checks'
 import { changedLineCoverage, type ChangedLines, type FileCoverage } from './coverage'
 import { git, mainCheckout, reportPath, reviewsDir, run } from './git'
+import { readPullRequest, type PullRequest } from './github'
 import { reviewStartedAt, TIME_CEILING, TIME_LIMIT_MS } from './limits'
 import { planFinders } from './finders'
 import { claudeCli, runModelStage, type ModelStageResult } from './modelStage'
@@ -170,6 +171,7 @@ async function reviewInScratch(
   let model: ModelStageResult | null = null
   let modelSkipped: string | undefined
   if (!time.model) modelSkipped = 'run with --no-model'
+  else if (!hasClaudeCli()) modelSkipped = 'no `claude` CLI in this environment'
   else if (hunks.length === 0) modelSkipped = 'no changed hunks'
   else if (Date.now() >= time.deadline) modelSkipped = TIME_CEILING
   else {
@@ -319,28 +321,15 @@ interface Target {
 
 function resolveTarget(arg: string, cwd: string): Target {
   if (/^\d+$/.test(arg)) {
-    const pr = JSON.parse(
-      run(
-        'gh',
-        ['pr', 'view', arg, '--json', 'number,title,body,headRefName,headRefOid,baseRefName'],
-        cwd,
-      ),
-    ) as {
-      number: number
-      title: string
-      body: string
-      headRefName: string
-      headRefOid: string
-      baseRefName: string
-    }
-    git(['fetch', '--quiet', 'origin', `pull/${pr.number}/head`, pr.baseRefName], cwd)
-    const baseSha = git(['merge-base', `origin/${pr.baseRefName}`, pr.headRefOid], cwd).trim()
+    const pr = readPullRequest(cwd, Number(arg))
+    fetchPullHead(cwd, pr)
+    const baseSha = git(['merge-base', `origin/${pr.baseRef}`, pr.headSha], cwd).trim()
     return {
       pr: pr.number,
-      branch: pr.headRefName,
-      headSha: pr.headRefOid,
+      branch: pr.headRef,
+      headSha: pr.headSha,
       baseSha,
-      baseRef: pr.baseRefName,
+      baseRef: pr.baseRef,
       title: pr.title,
       body: pr.body,
     }
@@ -350,6 +339,15 @@ function resolveTarget(arg: string, cwd: string): Target {
   const baseSha = git(['merge-base', 'origin/dev', headSha], cwd).trim()
   const title = git(['log', '-1', '--format=%s', headSha], cwd).trim()
   return { branch: arg, headSha, baseSha, baseRef: 'dev', title, body: '' }
+}
+
+/** `pull/N/head` covers PRs from forks; fall back to the branch if the remote won't serve pull refs. */
+function fetchPullHead(cwd: string, pr: PullRequest): void {
+  try {
+    git(['fetch', '--quiet', 'origin', `pull/${pr.number}/head`, pr.baseRef], cwd)
+  } catch {
+    git(['fetch', '--quiet', 'origin', pr.headRef, pr.baseRef], cwd)
+  }
 }
 
 function addScratchWorktree(cwd: string, scratch: string, headSha: string): void {
@@ -448,6 +446,16 @@ function workItemFile(dir: string, id: string): string | undefined {
     }
   }
   return undefined
+}
+
+/** The finders and verifier shell out to `claude -p`; without it only the deterministic stage runs. */
+function hasClaudeCli(): boolean {
+  try {
+    run(process.env.PR_REVIEW_CLAUDE_BIN ?? 'claude', ['--version'], process.cwd())
+    return true
+  } catch {
+    return false
+  }
 }
 
 function hasCoverageProvider(root: string, pkg: string): boolean {
