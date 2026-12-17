@@ -49,6 +49,10 @@ A dry run without a model: set `PR_REVIEW_CLAUDE_BIN` to a script that prints `c
 
 `.claude/settings.json` has a `PostToolUse` hook on Bash (`scripts/hook.ts`). After `gh pr create`, or a `git push` to a PR that was already reviewed, it starts `scripts/runReview.ts` in the background. That runs a fresh `claude -p "/pr-review <PR>"` with only the tools this skill needs, one review per head SHA, at most 3 automatic runs per PR. It records time and tokens in `metrics.jsonl`. Logs are in `.claude/reviews/logs/`.
 
+## Cloud sessions
+
+Cloud sessions with more than one repository load no repo hooks, so nothing triggers the review automatically. The repo `AGENTS.md` tells the authoring agent to run it in a subagent when `CLAUDE_CODE_REMOTE` is `true`. To work there, the script reads and comments on the PR through `gh api` (REST), since the cloud GitHub proxy refuses the GraphQL calls `gh pr` makes. If `claude` isn't on the PATH, only the deterministic stage runs and the report says why.
+
 ## Changing the risk map
 
 Edit `risk-map.json` and `risk-map.md` together, in the same PR as the code they describe. Then run the skill's tests, which include the map-completeness check:

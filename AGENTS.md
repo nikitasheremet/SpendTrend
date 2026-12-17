@@ -120,6 +120,21 @@ Opening a PR with `gh pr create` starts an automatic review in the background
 3. In the PR body, say which "For you to look at" items you addressed and how.
    Leave the rest for the owner.
 
+**In a cloud session** (`CLAUDE_CODE_REMOTE` is `true`) the hook never runs,
+because cloud sessions with more than one repository load no repo hooks. Start
+the review yourself instead, each time you open a PR (however you opened it) or
+push to one, up to 3 times per PR:
+
+1. Start a subagent with this task: from the repo root, run
+   `npx tsx .claude/skills/pr-review/scripts/review.ts <PR> --post` in the
+   background, wait for it to finish (up to about 30 minutes), and return the
+   report's verdict line, its confirmed findings and its "For you to look at"
+   list, word for word.
+2. While it runs, carry on with anything that doesn't change the PR. Don't
+   push until it has finished.
+3. Then follow steps 2 and 3 above. The report is also posted as a PR comment.
+   If its header says the finders did not run, say so in the PR body.
+
 Confirmed findings come with evidence the review checked itself (a failing
 test, attached as a patch, or a trace through real lines). The report never
 says `clear` yet (phase P1). Never reply `ack N` to the report: only the owner
