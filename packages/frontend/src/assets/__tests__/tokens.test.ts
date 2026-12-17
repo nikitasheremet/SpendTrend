@@ -1,8 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-
-// Read from disk: Vitest stubs CSS imports, ?raw included.
-const css = readFileSync(resolve(__dirname, '../tokens.css'), 'utf8')
+import { readDesignTokens } from '../designTokens'
 
 // The PRD (Requirements 2) lists the semantic colours. Each is a CSS variable whose
 // Tailwind namespace decides its utilities: --background-color-surface → bg-surface,
@@ -89,11 +85,9 @@ describe('design tokens', () => {
 function readThemes() {
   const light: Record<string, string> = {}
   const dark: Record<string, string> = {}
-  for (const [, name, lightValue, darkValue] of css.matchAll(
-    /(--[\w-]+):\s*light-dark\(\s*(#[0-9a-f]{6,8})\s*,\s*(#[0-9a-f]{6,8})\s*\)/gi,
-  )) {
-    light[name] = lightValue
-    dark[name] = darkValue
+  for (const colour of readDesignTokens().colours) {
+    light[colour.name] = colour.light
+    dark[colour.name] = colour.dark
   }
   return { light, dark }
 }

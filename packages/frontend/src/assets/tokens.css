@@ -11,7 +11,7 @@
  * Contrast pairs are checked against WCAG 2.2 AA in src/assets/__tests__/tokens.test.ts.
  */
 
-@theme {
+@theme static {
   /* Surfaces: bg-page, bg-surface, bg-raised, bg-overlay */
   --background-color-page: light-dark(#f6f7f5, #121413);
   --background-color-surface: light-dark(#ffffff, #1a1d1b);
